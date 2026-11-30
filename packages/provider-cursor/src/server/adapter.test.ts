@@ -3319,7 +3319,6 @@ describe("CursorAdapterV2", () => {
         additionalDirectories: ["/work/api"],
       },
       threadId: ThreadId.make("thread-folders"),
-      mcpSession: undefined,
       platform: "linux",
     });
     assert.equal(options.local?.cwd, "/work/web");
