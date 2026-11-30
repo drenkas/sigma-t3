@@ -4,7 +4,7 @@ import {
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
-  T3_CODE_ORCHESTRATION_SECTIONS,
+  t3CodeOrchestrationSections,
   t3AcpPromptWithInstructions,
   t3OrchestrationPrompt,
   t3OrchestrationSystemPrompt,
@@ -12,7 +12,7 @@ import {
 
 describe("T3 orchestration instructions", () => {
   it("keeps every section under Codex's entry limit", () => {
-    for (const section of T3_CODE_ORCHESTRATION_SECTIONS) {
+    for (const section of [true, false].flatMap(t3CodeOrchestrationSections)) {
       assert.isBelow(new TextEncoder().encode(section).length, 4_000);
     }
   });
