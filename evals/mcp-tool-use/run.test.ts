@@ -1934,7 +1934,7 @@ it("starts a team conversation with its note and the expanded command", () => {
 it.effect("builds device cases from product-backed worlds and synthetic prior turns", () =>
   Effect.gen(function* () {
     const cases = deviceCases();
-    assert.equal(new Set(cases.map((c) => c.id)).size, 18);
+    assert.equal(new Set(cases.map((c) => c.id)).size, 19);
     const base = buildBase(
       {
         ...template,
