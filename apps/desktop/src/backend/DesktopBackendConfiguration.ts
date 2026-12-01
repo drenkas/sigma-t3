@@ -95,6 +95,7 @@ const WSL_FORWARDED_ENV_NAMES = [
   "ANTHROPIC_API_KEY",
   "T3CODE_TELEMETRY_ENABLED",
   "SIGMA_T3_GITHUB_APP_CLIENT_ID",
+  "DO_NOT_TRACK",
   "T3CODE_FEATURE_FLAGS",
   // Otherwise the WSL server keeps exporting to endpoints from the bootstrap.
   "T3CODE_OTEL_SDK_DISABLED",
