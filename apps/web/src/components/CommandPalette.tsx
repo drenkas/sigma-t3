@@ -2338,7 +2338,7 @@ function OpenCommandPaletteDialog(props: {
 
   const submitBrowseFolder = async (rawCwd: string, closeProjectView?: () => void) => {
     if (addProjectFoldersFlow !== null) {
-      submitBrowsePath(rawCwd);
+      addProjectFolder(rawCwd);
       return;
     }
     if (!browseEnvironmentId) return;
@@ -2412,14 +2412,6 @@ function OpenCommandPaletteDialog(props: {
       return;
     }
     setAddProjectFoldersFlow({ ...addProjectFoldersFlow, folders: result.folders });
-  };
-
-  const submitBrowsePath = (rawCwd: string) => {
-    if (addProjectFoldersFlow !== null) {
-      addProjectFolder(rawCwd);
-      return;
-    }
-    void handleAddProject(rawCwd);
   };
 
   const submitFoldersProject = useStableCallback(async () => {
