@@ -10,6 +10,7 @@ import {
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import * as Console from "effect/Console";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -320,18 +321,38 @@ const findActiveProjectTarget = Effect.fn("findActiveProjectTarget")(function* (
       ? normalizedWorkspaceRootResult.success
       : normalizedWorkspaceRootResult.failure.normalizedWorkspaceRoot;
 
-  const workspaceMatches = activeProjects.filter(
+  const exactMatches = activeProjects.filter(
     (project) => project.workspaceRoot === normalizedWorkspaceRoot,
   );
-  if (workspaceMatches.length > 1) {
+  const comparisonRoot = normalizeProjectPathForComparison(normalizedWorkspaceRoot);
+  const pathMatches =
+    exactMatches.length > 0
+      ? exactMatches
+      : activeProjects.filter(
+          (project) => normalizeProjectPathForComparison(project.workspaceRoot) === comparisonRoot,
+        );
+  // A shell may report the real path while the saved project root uses a symlink.
+  const fileSystem = yield* FileSystem.FileSystem;
+  const realPath = (value: string) =>
+    fileSystem.realPath(value).pipe(Effect.orElseSucceed(() => value));
+  const matches =
+    pathMatches.length > 0
+      ? pathMatches
+      : yield* Effect.gen(function* () {
+          const target = yield* realPath(normalizedWorkspaceRoot);
+          if (normalizeProjectPathForComparison(target) !== comparisonRoot) return [];
+          return yield* Effect.filter(activeProjects, (project) =>
+            realPath(project.workspaceRoot).pipe(Effect.map((root) => root === target)),
+          );
+        });
+  if (matches.length > 1) {
     return yield* new ProjectAmbiguousError({
       operation: "resolveProjectTarget",
       identifier: trimmedIdentifier,
-      matches: workspaceMatches.map(({ id, title }) => ({ id, title })),
+      matches: matches.map(({ id, title }) => ({ id, title })),
     });
   }
-
-  const resolved = workspaceMatches[0];
+  const resolved = matches[0];
   if (!resolved) {
     return yield* new ProjectNotFoundError({
       operation: "resolveProjectTarget",
@@ -462,7 +483,7 @@ const projectAddCommand = Command.make("add", {
         const named = flags.track
           .map((folder) => {
             const resolved = path.resolve(expandHomePath(folder, home));
-            const name = (path.basename(resolved) || resolved).trimStart();
+            const name = (path.basename(resolved) || resolved).trim() || "folder";
             return {
               path: resolved,
               name: name.slice(0, splitsSurrogatePair(name, 128) ? 127 : 128).trim(),

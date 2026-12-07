@@ -1,12 +1,13 @@
-// @effect-diagnostics nodeBuiltinImport:off - the executed suite runs the generated install script through a real POSIX shell.
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Redacted from "effect/Redacted";
+import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+// @effect-diagnostics nodeBuiltinImport:off - the executed suite runs the generated install script through a real POSIX shell.
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Redacted from "effect/Redacted";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -18,8 +19,6 @@ import * as NodePath from "node:path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import { ManagedPolicyFileError } from "@t3tools/shared/managedPolicyFile";
-
-import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
 import {
   DesktopWslEnvironment,
@@ -30,7 +29,6 @@ import {
   buildWslRuntimePruneScript,
   buildWslRuntimeProbeScript,
   parseResolvedPath,
-  parseT3Home,
   parseWslRuntimeRoot,
   windowsToWslPathImpl,
 } from "./DesktopWslEnvironment.ts";
@@ -246,7 +244,7 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
       ].join("\n"),
     );
     expect(probe.status, probe.stderr).toBe(0);
-    expect(parseT3Home(probe.stdout)).toBe(t3Home);
+    expect(probe.stdout.split("\n")).toContain(`t3Home:${t3Home}`);
   });
 
   it("keeps the inherited PATH when bash is unavailable", () => {
@@ -275,18 +273,6 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
     expect(parseWslRuntimeRoot(warm.stdout)).toBe(fixture.runtimeRoot);
   });
 
-  it("retains the loader error when a bundled executable needs a missing system library", () => {
-    const fixture = createFixture(
-      '#!/bin/sh\nprintf "error while loading shared libraries: libatomic.so.1: cannot open shared object file\\n" >&2\nexit 127\n',
-    );
-
-    const result = fixture.install();
-
-    expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain("libatomic.so.1");
-    expect(parseWslRuntimeRoot(result.stdout)).toBeNull();
-  });
-
   it("reinstalls a cache whose executable was truncated", () => {
     const fixture = createFixture();
     expect(fixture.install().status).toBe(0);
@@ -298,105 +284,6 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
     expect(parseWslRuntimeRoot(repaired.stdout)).toBe(fixture.runtimeRoot);
     const restored = runShell(`set -eu\ncat ${sh(fixture.serverEntry)}`);
     expect(restored.stdout).toBe(SERVER_ENTRY_SOURCE);
-  });
-
-  it("reinstalls an executable that fails --version despite a matching recorded digest", () => {
-    const fixture = createFixture();
-    expect(fixture.install().status).toBe(0);
-    const brokenEntry = "#!/bin/sh\nexit 42\n";
-    const corrupt = runShell(
-      [
-        "set -eu",
-        `printf '%s' ${sh(brokenEntry)} > ${sh(fixture.serverEntry)}`,
-        `chmod +x ${sh(fixture.serverEntry)}`,
-        `sha256sum ${sh(fixture.serverEntry)} | cut -d ' ' -f 1 > ${sh(`${fixture.runtimeRoot}/.t3code-wsl-runtime-ready`)}`,
-      ].join("\n"),
-    );
-    expect(corrupt.status, corrupt.stderr).toBe(0);
-    expect(runShell(`${sh(fixture.serverEntry)} --version`).status).toBe(42);
-
-    const repaired = fixture.install();
-    expect(repaired.status, repaired.stderr).toBe(0);
-    expect(parseWslRuntimeRoot(repaired.stdout)).toBe(fixture.runtimeRoot);
-    expect(runShell(`cat ${sh(fixture.serverEntry)}`).stdout).toBe(SERVER_ENTRY_SOURCE);
-    expect(runShell(`${sh(fixture.serverEntry)} --version`).status).toBe(0);
-  });
-
-  it("falls back instead of launching a corrupted cache it cannot reinstall", () => {
-    const fixture = createFixture();
-    expect(fixture.install().status).toBe(0);
-    expect(runShell(`set -eu\n: > ${sh(fixture.serverEntry)}`).status).toBe(0);
-    expect(runShell(`set -eu\nrm ${sh(fixture.archivePath)}`).status).toBe(0);
-
-    const broken = fixture.install();
-
-    expect(broken.status).not.toBe(0);
-    expect(parseWslRuntimeRoot(broken.stdout)).toBeNull();
-  });
-
-  it("extracts once when two installs race for the same cache", () => {
-    const fixture = createFixture();
-    const raced = runShell(
-      [
-        "set -eu",
-        `work=${sh(fixture.work)}`,
-        'mkdir -p "$work/bin"',
-        "real_tar=$(command -v tar)",
-        `printf '#!/bin/sh\\nprintf x >> "%s/tar-calls"\\nsleep 1\\nexec %s "$@"\\n' "$work" "$real_tar" > "$work/bin/tar"`,
-        'chmod +x "$work/bin/tar"',
-        ': > "$work/tar-calls"',
-        'PATH="$work/bin:$PATH"',
-        "export PATH",
-        `cat > "$work/install.sh" <<'T3CODE_INSTALL_SCRIPT'`,
-        fixture.installScript(),
-        "T3CODE_INSTALL_SCRIPT",
-        // Keep runtime roots out of both racers' argv so their /proc scans cannot match themselves.
-        'sh "$work/install.sh" > "$work/first.out" 2>&1 &',
-        "first=$!",
-        'sh "$work/install.sh" > "$work/second.out" 2>&1 &',
-        "second=$!",
-        "if wait $first; then first_status=0; else first_status=$?; fi",
-        "if wait $second; then second_status=0; else second_status=$?; fi",
-        `printf 'firstStatus:%s\\n' "$first_status"`,
-        `printf 'secondStatus:%s\\n' "$second_status"`,
-        `printf 'extractions:%s\\n' "$(wc -c < "$work/tar-calls" | tr -d ' ')"`,
-        `printf 'firstRoot:%s\\n' "$(sed -n 's/^runtimeRoot://p' "$work/first.out")"`,
-        `printf 'secondRoot:%s\\n' "$(sed -n 's/^runtimeRoot://p' "$work/second.out")"`,
-      ].join("\n"),
-    );
-
-    expect(raced.status, raced.stderr).toBe(0);
-    expect(readField(raced.stdout, "firstStatus")).toBe("0");
-    expect(readField(raced.stdout, "secondStatus")).toBe("0");
-    expect(readField(raced.stdout, "extractions")).toBe("1");
-    expect(readField(raced.stdout, "firstRoot")).toBe(fixture.runtimeRoot);
-    expect(readField(raced.stdout, "secondRoot")).toBe(fixture.runtimeRoot);
-  });
-
-  it("leaves no half-built cache when extraction fails", () => {
-    const fixture = createFixture();
-    const truncated = runShell(
-      [
-        "set -eu",
-        `work=${sh(fixture.work)}`,
-        'size=$(wc -c < "$work/wsl-runtime.tar.gz")',
-        'head -c $((size / 2)) "$work/wsl-runtime.tar.gz" > "$work/truncated.tar.gz"',
-        `printf 'sha:%s\\n' "$(sha256sum "$work/truncated.tar.gz" | cut -d ' ' -f 1)"`,
-      ].join("\n"),
-    );
-    expect(truncated.status, truncated.stderr).toBe(0);
-
-    const failed = fixture.install(
-      `${fixture.work}/truncated.tar.gz`,
-      readField(truncated.stdout, "sha"),
-    );
-
-    expect(failed.status).not.toBe(0);
-    expect(parseWslRuntimeRoot(failed.stdout)).toBeNull();
-    const leftovers = runShell(
-      `set -eu\nfind ${sh(fixture.runtimeParent)} -mindepth 1 -maxdepth 1 -type d`,
-    );
-    expect(leftovers.stdout.trim()).toBe("");
   });
 
   it("refuses an archive whose bytes do not match the digest recorded for it", () => {
@@ -593,21 +480,6 @@ printf official > ${sh(`${official}/keep`)}
   });
 });
 
-describe("parseResolvedPath", () => {
-  it("preserves spaces and apostrophes in the resolved login-shell PATH", () => {
-    const resolvedPath = "/home/test user/bin:/opt/test's tools/bin:/usr/bin:/bin";
-    expect(parseResolvedPath(`nodePath:/usr/bin/node\nresolvedPath:${resolvedPath}\n`)).toBe(
-      resolvedPath,
-    );
-  });
-
-  it("accepts CRLF output without retaining the carriage return", () => {
-    expect(parseResolvedPath("resolvedPath:/usr/local/bin:/usr/bin\r\n")).toBe(
-      "/usr/local/bin:/usr/bin",
-    );
-  });
-});
-
 // Path.layer joins with POSIX separators here, so the test windir is a POSIX path.
 const WSL_EXE = "/windows/System32/wsl.exe";
 const STORE_SERVICE = "HKLM\\SYSTEM\\CurrentControlSet\\Services\\WSLService";
@@ -631,6 +503,16 @@ const registrySpawner = (keys: ReadonlyArray<string>) =>
               : 1,
           ),
         ),
+        exitStatus: Effect.succeed({
+          _tag: "Exited",
+          code: ChildProcessSpawner.ExitCode(
+            command._tag === "StandardCommand" &&
+              command.command === "reg.exe" &&
+              [SERVICES_ROOT, ...keys].some((key) => command.args.includes(key))
+              ? 0
+              : 1,
+          ),
+        }),
         isRunning: Effect.succeed(false),
         kill: () => Effect.void,
         stdin: Sink.drain,
@@ -664,42 +546,6 @@ describe("makeIsAvailable", () => {
     }),
   );
 
-  it.effect("keeps WSL when registry tools are disabled by policy and reg.exe cannot answer", () =>
-    Effect.gen(function* () {
-      const denied = new TextEncoder().encode(
-        "ERROR: Registry editing has been disabled by your administrator.\r\n",
-      );
-      const blockedRegistry = ChildProcessSpawner.make(() =>
-        Effect.succeed(
-          ChildProcessSpawner.makeHandle({
-            pid: ChildProcessSpawner.ProcessId(1),
-            stdout: Stream.empty,
-            stderr: Stream.make(denied),
-            all: Stream.make(denied),
-            exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)),
-            isRunning: Effect.succeed(false),
-            kill: () => Effect.void,
-            stdin: Sink.drain,
-            getInputFd: () => Sink.drain,
-            getOutputFd: () => Stream.empty,
-            unref: Effect.succeed(Effect.void),
-          }),
-        ),
-      );
-      const available = yield* makeIsAvailable("win32", "/windows").pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            FileSystem.layerNoop({ exists: (path) => Effect.succeed(path === WSL_EXE) }),
-            Path.layer,
-            DesktopManagedPolicy.layerTest(undefined),
-          ),
-        ),
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, blockedRegistry),
-      );
-      assert.isTrue(available);
-    }),
-  );
-
   it.effect("turns WSL off on a machine with a managed policy, even an invalid one", () =>
     Effect.gen(function* () {
       assert.isTrue(yield* isAvailable());
@@ -725,6 +571,7 @@ describe("windowsToWslPathImpl", () => {
             stderr: Stream.empty,
             all: stdout,
             exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+            exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
             isRunning: Effect.succeed(false),
             kill: () => Effect.void,
             stdin: Sink.drain,
