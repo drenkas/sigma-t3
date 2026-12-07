@@ -375,7 +375,7 @@ describe("hosted thread links", () => {
     expect(link).toBe("<t3-thread://v2/env.1/thread:delegated/mcp%3A1.>");
     expect(parseThreadLinkHref(link.slice(1, -1))).toEqual(thread);
     expect(formatHostedThreadLink(ref("e", "t1"), "Fix [ci]")).toBe(
-      "[Fix ci](t3-thread://v2/e/t1)",
+      "[Fix \\[ci\\]](t3-thread://v2/e/t1)",
     );
     expect(formatHostedThreadLink(ref("e", "t1"), " ")).toBe("<t3-thread://v2/e/t1>");
     expect(formatHostedThreadLink(ref("e", "t1"), "Fix", "https://preview.example")).toBe(
