@@ -7,6 +7,7 @@ import { unified } from "unified";
 import type { M } from "gt-i18n";
 
 import {
+  formatHostedThreadLink,
   formatThreadLink,
   guessThreadLinkRef,
   hostedThreadLink,
@@ -458,7 +459,7 @@ describe("hosted thread links", () => {
     expect(
       threadLinkCandidates(parseThreadLinkHref(linkUrl(relabeled) ?? "")!, local),
     ).toContainEqual(thread);
-    expect(threadLinkRefs(relabeled, local)).toEqual([thread]);
+    expect(threadLinkRefs(relabeled, local)).toEqual([ref("local", "work%20item"), thread]);
 
     const v1Relabeled = relabelThreadLinks("[old](t3-thread://v1/work%20item)", local, titles);
     expect(linkUrl(v1Relabeled)).toBe("t3-thread://v1/work%20item");

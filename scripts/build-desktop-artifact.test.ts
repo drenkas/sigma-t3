@@ -22,6 +22,7 @@ import {
   DesktopBuildManifestRestoreError,
   UnsupportedDesktopBuildArchitectureError,
   MacPasskeySigningConfigurationResolutionError,
+  MissingMacPasskeyProvisioningProfileError,
   InvalidMacPasskeyRpDomainError,
   InvalidMacPasskeyPublishableKeyError,
   BundleNotSelfContainedError,

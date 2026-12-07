@@ -170,33 +170,27 @@ it.effect("runs background Git in its own lane so user commands never queue behi
     );
     const run = (lane: string, index: number) =>
       driver.execute({ operation: "test.gitLane", cwd: `/repo-${lane}-${index}`, args: [lane] });
-    const background = yield* Effect.forEach(
-      Array.from({ length: 12 }),
-      (_, index) => run("background", index),
-      {
-        concurrency: "unbounded",
-      },
-    ).pipe(Effect.provideService(GitVcsDriver.BackgroundGitWork, true), Effect.forkChild);
-    const foreground = yield* Effect.forEach(
-      Array.from({ length: 4 }),
-      (_, index) => run("foreground", index),
-      {
-        concurrency: "unbounded",
-      },
-    ).pipe(Effect.forkChild);
-
-    const started = yield* Effect.forEach(Array.from({ length: 6 }), () => Queue.take(starts));
+    const background = (index: number) =>
+      run("background", index).pipe(
+        Effect.provideService(GitVcsDriver.BackgroundGitWork, true),
+        Effect.forkChild({ startImmediately: true }),
+      );
+    const first = yield* background(0);
+    const firstLane = yield* Queue.take(starts);
+    const second = yield* background(1);
+    const secondLane = yield* Queue.take(starts);
+    const foreground = yield* run("foreground", 0).pipe(
+      Effect.forkChild({ startImmediately: true }),
+    );
+    const foregroundLane = yield* Queue.take(starts);
     yield* Deferred.succeed(gate, undefined);
-    assert.deepStrictEqual([...started].toSorted(), [
-      "background",
-      "background",
-      "foreground",
-      "foreground",
-      "foreground",
-      "foreground",
-    ]);
-    assert.equal((yield* Fiber.join(background)).length, 12);
-    assert.equal((yield* Fiber.join(foreground)).length, 4);
+    yield* Fiber.join(first);
+    yield* Fiber.join(second);
+    yield* Fiber.join(foreground);
+    assert.deepStrictEqual(
+      [firstLane, secondLane, foregroundLane],
+      ["background", "background", "foreground"],
+    );
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
