@@ -170,4 +170,14 @@ describe("DesktopAppIdentity", () => {
       { calls, environment },
     );
   });
+  it.effect("uses a separate Sigma desktop profile", () =>
+    withIdentity(
+      Effect.gen(function* () {
+        const identity = yield* DesktopAppIdentity.DesktopAppIdentity;
+        const userDataPath = yield* identity.resolveUserDataPath;
+
+        assert.equal(userDataPath, "/Users/alice/Library/Application Support/sigma-t3");
+      }),
+    ),
+  );
 });

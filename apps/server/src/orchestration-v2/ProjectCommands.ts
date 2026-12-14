@@ -11,6 +11,7 @@ import {
   SCRIPT_RUN_COMMAND_PATTERN,
   type ThreadEnvMode,
 } from "@t3tools/contracts";
+import { countProjectMonogramGraphemes } from "@t3tools/shared/projectMonogram";
 import * as DateTime from "effect/DateTime";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -26,6 +27,7 @@ export interface ProjectCreateCommand {
   readonly workspaceRoot: string;
   readonly additionalWorkspaceRoots?: ReadonlyArray<string>;
   readonly description?: string;
+  readonly defaultModelSelection?: ModelSelection | null;
   readonly scripts?: ReadonlyArray<ProjectScript>;
   readonly trackedFolders?: ReadonlyArray<ProjectTrackedFolder>;
 }
@@ -129,6 +131,20 @@ export function planProjectCommand(input: {
       }),
     );
   const activeProject = state.project?.deletedAt === null ? state.project : undefined;
+  const invalidScriptId = (
+    scripts: ReadonlyArray<ProjectScript> | undefined,
+    existingIds?: ReadonlySet<string>,
+  ) => {
+    if (scripts === undefined) return undefined;
+    for (const script of scripts) {
+      if (!existingIds?.has(script.id) && !isScriptRunCommand(`script.${script.id}.run`)) {
+        return invariant(
+          `Script IDs must be 1-${MAX_SCRIPT_ID_LENGTH} lowercase letters, digits or hyphens, starting with a letter or digit (got ${script.id.length} characters).`,
+        );
+      }
+    }
+    return undefined;
+  };
   const occurredAt = DateTime.formatIso(input.now);
   const base = {
     eventId: input.eventId,
@@ -157,6 +173,8 @@ export function planProjectCommand(input: {
           `Project descriptions must be at most ${PROJECT_DESCRIPTION_MAX_LENGTH} characters.`,
         );
       }
+      const scriptError = invalidScriptId(command.scripts);
+      if (scriptError !== undefined) return scriptError;
       return Result.succeed({
         ...base,
         type: "project.created",
@@ -166,7 +184,7 @@ export function planProjectCommand(input: {
           workspaceRoot: command.workspaceRoot,
           ...(command.additionalWorkspaceRoots === undefined ? {} : { additionalWorkspaceRoots }),
           ...(command.description === undefined ? {} : { description: command.description }),
-          defaultModelSelection: null,
+          defaultModelSelection: command.defaultModelSelection ?? null,
           faviconPath: null,
           projectIcon: null,
           scripts: command.scripts ?? [],
@@ -184,20 +202,17 @@ export function planProjectCommand(input: {
       if (project === undefined) return missingProject();
       if (
         command.projectIcon?.kind === "monogram" &&
-        Array.from(monogramSegmenter.segment(command.projectIcon.text)).length > 2
+        countProjectMonogramGraphemes(command.projectIcon.text, monogramSegmenter) > 2
       ) {
         return invariant("Project monograms must contain at most two characters.");
       }
       if (command.scripts !== undefined) {
         // Allow editing or removing persisted invalid script ids, while rejecting new invalid ids.
-        const existingIds = new Set(project.scripts.map((script) => script.id));
-        for (const script of command.scripts) {
-          if (!existingIds.has(script.id) && !isScriptRunCommand(`script.${script.id}.run`)) {
-            return invariant(
-              `Script IDs must be 1-${MAX_SCRIPT_ID_LENGTH} lowercase letters, digits or hyphens, starting with a letter or digit (got ${script.id.length} characters).`,
-            );
-          }
-        }
+        const scriptError = invalidScriptId(
+          command.scripts,
+          new Set(project.scripts.map((script) => script.id)),
+        );
+        if (scriptError !== undefined) return scriptError;
       }
       const root = command.workspaceRoot ?? project.workspaceRoot;
       if (

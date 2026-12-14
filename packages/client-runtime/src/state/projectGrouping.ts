@@ -101,6 +101,26 @@ export function groupIconFallbacks<
   );
 }
 
+/**
+ * The members whose icons a checkout's rows fall back to, in the order its group's own row tries
+ * them: the representative first, then the rest, never the checkout itself.
+ */
+export function memberIconFallbacks<
+  TProject extends Pick<EnvironmentProject, "environmentId" | "id">,
+>(
+  members: ReadonlyArray<TProject>,
+  representative: Pick<TProject, "environmentId" | "id">,
+  member: Pick<TProject, "environmentId" | "id">,
+) {
+  const others = groupIconFallbacks(members, member);
+  const first = others.find(
+    (candidate) =>
+      candidate.environmentId === representative.environmentId &&
+      candidate.id === representative.id,
+  );
+  return first ? [first, ...others.filter((candidate) => candidate !== first)] : others;
+}
+
 export function derivePhysicalProjectKeyFromPath(environmentId: string, cwd: string): string {
   return `${environmentId}:${normalizeProjectPathForComparison(cwd)}`;
 }
@@ -286,6 +306,36 @@ export function resolveScratchProjectScopeKey(
     : key;
 }
 
+function isSubfolderOfRepositoryGroup(
+  groupKey: string,
+  member: Pick<EnvironmentProject, "repositoryIdentity" | "workspaceRoot">,
+): boolean {
+  return (
+    member.repositoryIdentity != null &&
+    groupKey === repositoryGroupingKeyOf(member.repositoryIdentity) &&
+    Boolean(deriveRepositoryRelativeProjectPath(member))
+  );
+}
+
+function singleGroupRenameTitle(
+  groupKey: string,
+  members: ReadonlyArray<
+    Pick<EnvironmentProject, "title" | "hasCustomTitle" | "repositoryIdentity" | "workspaceRoot">
+  >,
+): string | null {
+  // A rename reaches only the checkouts that exist at that moment; one added later, on any
+  // environment, still has its folder title. A renamed subfolder doesn't name the repository.
+  const renamedTitles = uniqueNonEmptyValues(
+    members
+      .filter(
+        (member) =>
+          member.hasCustomTitle === true && !isSubfolderOfRepositoryGroup(groupKey, member),
+      )
+      .map((member) => member.title),
+  );
+  return renamedTitles.length === 1 ? renamedTitles[0]! : null;
+}
+
 export function deriveProjectGroupLabel(input: {
   readonly groupKey: string;
   readonly representative: Pick<EnvironmentProject, "title" | "repositoryIdentity">;
@@ -293,19 +343,9 @@ export function deriveProjectGroupLabel(input: {
     Pick<EnvironmentProject, "title" | "hasCustomTitle" | "repositoryIdentity" | "workspaceRoot">
   >;
 }): string {
-  // A rename reaches only the checkouts that exist at that moment; one added later, on any
-  // environment, still has its folder title. A renamed subfolder doesn't name the repository.
-  const isSubfolderOfRepositoryGroup = (member: (typeof input.members)[number]) =>
-    member.repositoryIdentity != null &&
-    input.groupKey === repositoryGroupingKeyOf(member.repositoryIdentity) &&
-    Boolean(deriveRepositoryRelativeProjectPath(member));
-  const renamedTitles = uniqueNonEmptyValues(
-    input.members
-      .filter((member) => member.hasCustomTitle === true && !isSubfolderOfRepositoryGroup(member))
-      .map((member) => member.title),
-  );
-  if (renamedTitles.length === 1) {
-    return renamedTitles[0]!;
+  const renamedTitle = singleGroupRenameTitle(input.groupKey, input.members);
+  if (renamedTitle !== null) {
+    return renamedTitle;
   }
   const sharedTitles = uniqueNonEmptyValues(input.members.map((member) => member.title));
   const sharedDisplayNames = uniqueNonEmptyValues(
@@ -422,12 +462,14 @@ export function buildProjectGroups<TProject extends EnvironmentProject>(
   const preferredEnvironmentId = input.preferredEnvironmentId ?? null;
   return Array.from(groupedMembers, ([key, members]) => {
     const projects = members.map((member) => member.project);
+    const pickableProjects = projects.filter(isPickableProjectMember);
+    const candidates = pickableProjects.length > 0 ? pickableProjects : projects;
     const representative =
       (preferredEnvironmentId
         ? selectGroupDefaultProject(
-            projects.filter((project) => project.environmentId === preferredEnvironmentId),
+            candidates.filter((project) => project.environmentId === preferredEnvironmentId),
           )
-        : undefined) ?? selectGroupDefaultProject(projects)!;
+        : undefined) ?? selectGroupDefaultProject(candidates)!;
     return {
       key,
       label:
@@ -437,14 +479,14 @@ export function buildProjectGroups<TProject extends EnvironmentProject>(
             ? deriveProjectGroupLabel({
                 groupKey: key,
                 representative,
-                members: members.map((member) => member.project),
+                members: projects,
               })
             : representative.title,
       representative,
       members,
       memberProjectRefs: projectRefsByLogicalKey.get(key) ?? [],
       pinned: members.some((member) => member.project.pinnedAt != null),
-      archived: !members.some(({ project }) => isPickableProjectMember(project)),
+      archived: pickableProjects.length === 0,
     };
   });
 }
@@ -469,4 +511,29 @@ export function sortProjectsByGroupOrder<
   const rankOf = (project: TProject) =>
     rankByProject.get(`${project.environmentId}\0${project.id}`) ?? groups.length;
   return [...projects].sort((left, right) => rankOf(left) - rankOf(right));
+}
+
+export function resolveProjectDisplayTitle(
+  project: EnvironmentProject,
+  projects: ReadonlyArray<EnvironmentProject>,
+  settings: ProjectGroupingSettings,
+): string {
+  if (project.hasCustomTitle === true || project.isScratch || projects.length <= 1) {
+    return project.title;
+  }
+  const group = buildProjectGroups({ projects, settings }).find(({ memberProjectRefs }) =>
+    memberProjectRefs.some(
+      ({ environmentId, projectId }) =>
+        environmentId === project.environmentId && projectId === project.id,
+    ),
+  );
+  if (!group || group.members.length <= 1 || isSubfolderOfRepositoryGroup(group.key, project)) {
+    return project.title;
+  }
+  return (
+    singleGroupRenameTitle(
+      group.key,
+      group.members.map((member) => member.project),
+    ) ?? project.title
+  );
 }
