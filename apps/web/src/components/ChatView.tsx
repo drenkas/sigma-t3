@@ -3483,6 +3483,7 @@ export default function ChatView(props: ChatViewProps) {
   });
   const { onSend, captureDetachedSend } = useComposerSend({
     environmentId,
+    previousMessages: serverProjection?.messages ?? [],
     workspaceMissing: missingWorkspace !== null,
     routeThreadKey,
     currentRouteThreadKeyRef,
@@ -4417,6 +4418,14 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                                 activeThreadModelSelection={activeThread?.modelSelection}
                                 activeProjectId={activeProject?.id ?? null}
+                                projectRoot={activeProjectCwd}
+                                threadGroup={
+                                  isServerThread
+                                    ? activeThread.group
+                                    : serverConfig?.settings.threadGroupsEnabled
+                                      ? draftThread?.group
+                                      : null
+                                }
                                 projectName={activeProject?.title}
                                 compactThreadUnavailable={compactThreadUnavailable}
                                 compactDisabled={compactDisabled}

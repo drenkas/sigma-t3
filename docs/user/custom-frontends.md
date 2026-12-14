@@ -47,6 +47,26 @@ Keep these parts of the web app intact when customizing it.
 - Keep desktop hash routing so reloading a thread returns you to that thread.
 - Let the desktop bridge supply the backend address. Leave `VITE_HTTP_URL` and `VITE_WS_URL` unset. Check that the installed app supports any new bridge methods before calling them.
 
+## Sigma controls in this build
+
+### Work across projects in one chat
+
+Open **Capsules** beside Projects in the sidebar and choose **New capsule**. Choose an environment if you have several connected. Give the task a name, add a Markdown brief, select projects on that machine and describe each project's role. You can also choose a saved team. **Create capsule** opens the first chat.
+
+Select a capsule to filter the sidebar to its chats. Use the new chat button beside its name to start another. Edit the brief, team or folders with the pencil in the list or the layers button by the composer. To put the capsule away, archive its project in T3. The original projects and their chats stay independent.
+
+Each capsule has its own T3 project and shares the selected folders with all its local-mode chats. Two capsules can use the same repositories. Local edits affect the same files in both. For independent changes, use [worktrees](multi-repo-projects.md). A worktree chat uses its own checkouts. Changes to a capsule don't move existing chats or cancel running agents.
+
+The chat's permission mode still applies. Roles describe the task and do not enforce access restrictions. T3 keeps the folder list. Editing the Markdown file cannot add folders. The file lives at `capsules/<project-id>/CAPSULE.md` under the environment's T3 home. You can edit the brief below the header. The custom frontend checks it before sending, and includes the current brief and project roles on the first regular message and after changes. Team profiles are local to the device.
+
+### Chat tools
+
+- **Orchestration** sits next to the model picker. Turn it on and choose models, effort and instructions for each role. The composer model leads the team. Changing a preset affects every chat using it on this device. Enable **Default team for this project** to use it in other chats. Turning delegation off in a chat overrides both project and capsule defaults.
+- Open **Task capsules** once on each device to discover a project's tasks. Each Markdown file in `.sigma/capsules` contains a brief and linked chat IDs and can appear in Git. Link chats individually or share a task with a thread group. The most recently updated open task linked directly to the chat wins, followed by a group task. Open the panel again to pick up external edits. Close or detach a task to stop using it.
+- Expand **Sigma context** on a sent message to see what the lead received. The first regular message and later changes carry the setup. The lead needs access to T3 delegation tools and decides how to execute the request. Turning off delegation doesn't cancel tasks already started.
+- Open **Thread details → Lineage → Agent graph and log** after a turn. Select an agent to see its task and results. Use **Load this thread's activity** for another chat. The graph shows up to 80 nodes and the log shows up to 120 events from loaded history.
+- With Workflows enabled, **Workflows → Definitions → From team** creates a separate, sequential workflow. Order the agents and choose whether to pause between steps. Review and save the draft, then [start a workflow](workflows.md) with a project path or ID and a task. It keeps a copy of the selected models and instructions.
+
 ## Keep your fork up to date
 
 Bring your fork up to date whenever T3 Code updates, or when you want upstream changes. Copy the version from **About T3 Code** and paste this into an agent thread in your fork.

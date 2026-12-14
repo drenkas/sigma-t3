@@ -1,4 +1,5 @@
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
+import { splitSigmaContext } from "../sigma/context";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
@@ -616,7 +617,8 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
     senderRef !== null &&
     (row.message.linkedSender === undefined || linkedSenderEnvironment !== null);
   const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });
-  const body = splitUserMessageFileQuotes(resolvedContext.text, resolvedContext.records);
+  const sigma = splitSigmaContext(resolvedContext.text);
+  const body = splitUserMessageFileQuotes(sigma.text, resolvedContext.records);
   const annotationImages = new Map(
     resolvedContext.records.flatMap((candidate) => {
       const record = asKnownContextRecord(candidate);
@@ -1241,6 +1243,14 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
                   markdownCwd={ctx.markdownCwd}
                   collapsible={!folded}
                 />
+                {sigma.context !== null ? (
+                  <details className="mt-2 border-t border-current/10 pt-1.5 text-xs">
+                    <summary className="cursor-pointer text-muted-foreground">
+                      <T>Sigma context</T>
+                    </summary>
+                    <div className="mt-2 whitespace-pre-wrap break-words">{sigma.context}</div>
+                  </details>
+                ) : null}
               </div>
             )}
           </div>

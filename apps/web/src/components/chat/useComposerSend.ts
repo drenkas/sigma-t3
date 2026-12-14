@@ -168,6 +168,15 @@ import type { ProviderInstanceEntry } from "../../providerInstances";
 import type { SessionPhase } from "../../types";
 import type { DraftSessionState } from "../../composerDraftStore";
 import { draftSendGroup } from "../../lib/draftThreadGroup";
+import { pendingCapsuleLoad, readCapsuleContext } from "../sigma/capsules/capsules";
+import { readWorkspaceContext } from "../sigma/workspace/workspaceContext";
+import {
+  isWorkspaceCapsule,
+  workspaceBrief,
+  type WorkspaceInput,
+} from "../sigma/workspace/workspaceModel";
+import { readTeamBrief } from "../sigma/teams/teams";
+import { withSigmaContext } from "../sigma/context";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import type { useLogicalProjectEnvironments } from "../../hooks/useLogicalProjectEnvironments";
 import type { useDraftEnvironmentRouting } from "./useDraftEnvironmentRouting";
@@ -225,6 +234,7 @@ type UsageLimitsPanel = ReturnType<typeof useUsageLimitsPanel>;
 type TimelineFollow = ReturnType<typeof useTimelineFollow>;
 
 interface ComposerSendInput {
+  readonly previousMessages: readonly { role: string; text: string }[];
   readonly workspaceMissing?: boolean;
   readonly environmentId: EnvironmentId;
   readonly routeThreadKey: string;
@@ -1013,6 +1023,58 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     const threadIdForSend = activeThread.id;
+    const workspace = isWorkspaceCapsule(activeProject.workspaceRoot, activeProject.id);
+    const loadingCapsules = pendingCapsuleLoad(environmentId, activeProject.id);
+    let task: WorkspaceInput | undefined;
+    if (workspace || loadingCapsules) {
+      const before = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
+      sendInFlightRef.current = true;
+      try {
+        if (workspace) task = await readWorkspaceContext(environmentId, activeProject);
+        else await loadingCapsules;
+      } catch (error) {
+        if (isCurrentRouteThread())
+          setThreadError(
+            threadIdForSend,
+            thrownErrorMessage(error, m) ?? m(msg("Could not load the capsule. Please try again.")),
+          );
+        return;
+      } finally {
+        sendInFlightRef.current = false;
+      }
+      if (!isCurrentRouteThread()) return;
+      if (
+        composerDraftContentChanged(
+          before,
+          useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
+        )
+      ) {
+        setThreadError(
+          threadIdForSend,
+          m(msg("Draft changed while preparing this message. Review it and send again.")),
+        );
+        return;
+      }
+    }
+    const capsule = task
+      ? {
+          brief: workspaceBrief(
+            task,
+            Boolean(activeThread.worktreePath) ||
+              sendEnvMode === "worktree" ||
+              multipleModelSelections !== null,
+          ),
+          teamId: task.teamId,
+        }
+      : readCapsuleContext(
+          environmentId,
+          activeProject.id,
+          threadIdForSend,
+          (isServerThread
+            ? activeThread.group
+            : draftSendGroup(draftThread?.group, environmentId)) ?? null,
+        );
+    const team = readTeamBrief(environmentId, activeProject.id, threadIdForSend, capsule?.teamId);
     const sendSnapshot = snapshotComposerSend({
       prompt: promptForSend,
       images: composerImages,
@@ -1167,12 +1229,18 @@ export function useComposerSend(input: ComposerSendInput) {
     );
     const messageIdForSend = newMessageId();
     const messageCreatedAt = new Date().toISOString();
+    const promptWithContext = withSigmaContext(
+      messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+      freshArm === undefined && multipleModelSelections === null ? input.previousMessages : [],
+      team,
+      capsule?.brief,
+    );
     const outgoingMessageText = formatOutgoingPrompt({
       provider: ctxSelectedProvider,
       model: ctxSelectedModel,
       models: ctxSelectedProviderModels,
       effort: ctxSelectedPromptEffort,
-      text: messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+      text: promptWithContext,
     });
     if (
       isCurrentRouteThread() &&
@@ -1188,7 +1256,7 @@ export function useComposerSend(input: ComposerSendInput) {
     for (const resolved of resolveMultipleModelTargets({
       selections: multipleModelSelections ?? [],
       providerInstanceEntries,
-      messageText: messageTextForSend,
+      messageText: promptWithContext,
     })) {
       if ("error" in resolved) {
         setThreadError(threadIdForSend, resolved.error);
