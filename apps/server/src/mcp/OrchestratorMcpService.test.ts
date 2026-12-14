@@ -4856,9 +4856,10 @@ describe("OrchestratorMcpService thread lookup", () => {
     Effect.gen(function* () {
       const { read, send, wait } = yield* failuresFor([]);
       assert.equal(read.code, "thread_not_found");
-      assert.equal(read.message, `Thread ${bareId} is no longer available.`);
+      assert.isTrue(read.message.startsWith(`Thread ${bareId} is no longer available.`));
+      assert.notInclude(read.message, "Did you mean");
       assert.equal(send.code, "thread_not_found");
-      assert.equal(send.message, `Thread ${bareId} was not found.`);
+      assert.isTrue(send.message.startsWith(`Thread ${bareId} was not found.`));
       assert.equal(wait.code, "thread_not_found");
       assert.equal(wait.message, send.message);
     }),
@@ -4867,8 +4868,9 @@ describe("OrchestratorMcpService thread lookup", () => {
   it.effect("does not name an mcp: thread that was deleted", () =>
     Effect.gen(function* () {
       const { read, send, wait } = yield* failuresFor([deletedLaunched]);
-      assert.equal(read.message, `Thread ${bareId} is no longer available.`);
-      assert.equal(send.message, `Thread ${bareId} was not found.`);
+      assert.isTrue(read.message.startsWith(`Thread ${bareId} is no longer available.`));
+      assert.notInclude(read.message, "Did you mean");
+      assert.isTrue(send.message.startsWith(`Thread ${bareId} was not found.`));
       assert.equal(wait.message, send.message);
     }),
   );

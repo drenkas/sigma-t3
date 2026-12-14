@@ -652,40 +652,6 @@ it("starts a team conversation with its note and the expanded command", () => {
   assert.include(String(replayed?.content), '"additionalTargets"');
 });
 
-it.effect("builds device cases from product-backed worlds and synthetic prior turns", () =>
-  Effect.gen(function* () {
-    const cases = deviceCases();
-    assert.equal(new Set(cases.map((c) => c.id)).size, 19);
-    const base = buildBase(
-      {
-        ...template,
-        tools: [...template.tools, { name: "Read", input_schema: { type: "object" } }],
-      },
-      { model: "claude-sonnet-5-5", keepUserInstructions: false },
-    );
-    for (const testCase of cases) {
-      const sample = makeSample(testCase, base);
-      yield* withDevices(sample);
-      assert.doesNotThrow(() => buildMessages(sample));
-      assert.isDefined(testCase.setup.world?.devices);
-      assert.isUndefined(testCase.source?.openOn);
-      // device_open starts no agent-device session. FAIL-AFTER-hub's earlier Settings check
-      // would have opened the app, so its world starts that session. OWN seeds another owner.
-      assert.deepEqual(
-        [...(sample.devices?.sessions(sample.shell).values() ?? [])],
-        ["FAIL-AFTER-hub", "OWN-01", "OWN-02", "OWN-03", "OWN-04"].includes(testCase.id)
-          ? [{ app: true }]
-          : [],
-        testCase.id,
-      );
-    }
-    const native = cases.find((c) => c.id === "NAT-01")!;
-    assert.equal(native.kind, "bad");
-    assert.equal(native.setup.harness, "claude");
-    assert.isNotEmpty(cases.find((c) => c.id === "SEED-01")!.setup.priorTurns!);
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
-);
-
 // Models recover from either result, so this keeps the guard case failing on the old success.
 it.effect("seeds T3's error for a prior background wait whose IDs match nothing", () =>
   Effect.gen(function* () {

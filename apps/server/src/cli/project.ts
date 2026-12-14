@@ -10,7 +10,7 @@ import {
 } from "@t3tools/contracts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { normalizeFileMetadataPath, normalizeProjectPathForComparison } from "@t3tools/shared/path";
+import { normalizeFileMetadataPath } from "@t3tools/shared/path";
 import * as Console from "effect/Console";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -367,12 +367,12 @@ const findActiveProjectTarget = Effect.fn("findActiveProjectTarget")(function* (
   const exactMatches = activeProjects.filter(
     (project) => project.workspaceRoot === normalizedWorkspaceRoot,
   );
-  const comparisonRoot = normalizeProjectPathForComparison(normalizedWorkspaceRoot);
+  const comparisonRoot = normalizeFileMetadataPath(normalizedWorkspaceRoot);
   const pathMatches =
     exactMatches.length > 0
       ? exactMatches
       : activeProjects.filter(
-          (project) => normalizeProjectPathForComparison(project.workspaceRoot) === comparisonRoot,
+          (project) => normalizeFileMetadataPath(project.workspaceRoot) === comparisonRoot,
         );
   // A shell may report the real path while the saved project root uses a symlink.
   const fileSystem = yield* FileSystem.FileSystem;
@@ -381,7 +381,7 @@ const findActiveProjectTarget = Effect.fn("findActiveProjectTarget")(function* (
   let matches = pathMatches;
   if (matches.length === 0) {
     const target = yield* realPath(normalizedWorkspaceRoot);
-    if (normalizeProjectPathForComparison(target) === comparisonRoot) {
+    if (normalizeFileMetadataPath(target) === comparisonRoot) {
       matches = yield* Effect.filter(activeProjects, (project) =>
         realPath(project.workspaceRoot).pipe(Effect.map((root) => root === target)),
       );

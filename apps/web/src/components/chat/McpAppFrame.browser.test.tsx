@@ -122,7 +122,7 @@ describe("McpAppFrame", () => {
     await expect
       .element(
         screen.getByText(
-          "The Demo app needs a newer T3 Code server on this environment. Update the server to use it.",
+          "The Demo app needs a newer Sigma T3 server on this environment. Update the server to use it.",
         ),
       )
       .toBeInTheDocument();
@@ -190,7 +190,7 @@ describe("McpAppFrame", () => {
   });
 
   it("opens a same-environment thread link in T3 instead of a browser tab", async () => {
-    const target = "https://app.t3.codes/threads/environment/other-thread";
+    const target = "t3-thread://v2/environment/other-thread";
     setup(
       injectMcpAppDocumentBootstrap(
         `<script>

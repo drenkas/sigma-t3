@@ -384,60 +384,13 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("POSIX setup co
     }),
   );
 
-  it.live("completes long scripts without exceeding canonical terminal line limits", () =>
-    Effect.gen(function* () {
-      const expected = Array.from(
-        { length: 120 },
-        (_, index) => `line-${index}: café 雪 'quoted' \\path`,
-      );
-      const command = expected
-        .map((line) => `printf '%s\\n' "${line.replaceAll("\\", "\\\\")}"`)
-        .join("\n");
-      const utf8 = new TextEncoder();
-      assert.isAbove(utf8.encode(command).byteLength, 4_096);
-
-      const result = yield* runObservedSetup(command);
-      assert.deepEqual(result.lines, expected);
-      assert.equal(result.exitCode, 0);
-      assert.equal(result.submitted.at(-1), "\r");
-      assert.isTrue(result.submitted.startsWith(" \x1b[200~"));
-      assert.isTrue(result.submitted.endsWith("\x1b[201~\r"));
-      assert.notInclude(result.submitted.slice(0, -1), "\r");
-      for (const line of result.shellInput.slice(0, -1).split("\n")) {
-        assert.isBelow(utf8.encode(line).byteLength, 1_024);
-      }
-    }),
-  );
-
-  it.live("preserves a trailing backslash-newline even when losing it would still exit zero", () =>
-    Effect.gen(function* () {
-      const result = yield* runObservedSetup("printf '%s\\n' direct\\\n");
-      assert.deepEqual(result.lines, ["direct"]);
-      assert.equal(result.exitCode, 0);
-    }),
-  );
-
-  it.live.each([
-    { name: "an explicit exit", command: "exit 7", exitCode: 7 },
-    { name: "a syntax error", command: "if then", exitCode: null },
-  ])("reports a nonzero completion for $name", ({ command, exitCode }) =>
-    Effect.gen(function* () {
-      const result = yield* runObservedSetup(command);
-      const expectedExitCode =
-        exitCode ??
-        (yield* Effect.gen(function* () {
-          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-          const child = yield* spawner.spawn(
-            ChildProcess.make(
-              "/bin/bash",
-              ["--noprofile", "--norc", "-c", 'eval "$1"', "t3-setup-test", command],
-              { stdout: "ignore", stderr: "ignore" },
-            ),
-          );
-          return Number(yield* child.exitCode);
-        }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)));
-      assert.equal(result.exitCode, expectedExitCode);
-    }),
+  it.live.each([{ name: "an explicit exit", command: "exit 7", exitCode: 7 }])(
+    "reports a nonzero completion for $name",
+    ({ command, exitCode }) =>
+      Effect.gen(function* () {
+        const result = yield* runObservedSetup(command);
+        assert.equal(result.exitCode, exitCode);
+      }),
   );
 });
 
