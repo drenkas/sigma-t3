@@ -1,6 +1,6 @@
 import * as NodeEvents from "node:events";
 import * as NodeVM from "node:vm";
-// @effect-diagnostics-next-line nodeBuiltinImport:off - Playwright download mocks perform real file operations outside the Effect runtime.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Playwright download mocks perform real file operations outside the Effect runtime.
 import * as NodeFSP from "node:fs/promises";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -150,9 +150,9 @@ function makeSession(
           executionContextId: worldContexts[(input as { worldName: string }).worldName] ?? 7,
         };
       }
-      // A title watch settles only when the document's title changes.
+      // A title watch answers at once and reports a change through its binding.
       if (method === "Runtime.evaluate" && (input as { contextId?: number }).contextId === 11)
-        return new Promise(() => {});
+        return { result: { type: "undefined" } };
       if (method === "Runtime.evaluate" && (input as { contextId?: number }).contextId === 1) {
         return { result: { value: [] } };
       }
@@ -1869,6 +1869,30 @@ it.effect(
     ).pipe(Effect.provide(layer)),
 );
 
+it.effect("a new frame cap restarts the screencast for the same viewer, which keeps control", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { browser, tabId } = yield* ready;
+      const viewer = yield* browser.attachViewer(viewerInput(tabId, true));
+      yield* viewer.input({ type: "takeControl" });
+      const viewerCdp = contexts[0]!.sessions.at(-1)!;
+      yield* Queue.clear(viewer.output);
+      viewerCdp.send.mockClear();
+
+      yield* viewer.setFrameCap(1920, 1200);
+      expect(viewerCdp.send).toHaveBeenCalledWith(
+        "Page.startScreencast",
+        expect.objectContaining({ maxWidth: 1920, maxHeight: 1200 }),
+      );
+      expect(
+        (yield* Queue.clear(viewer.output)).filter(
+          (item) => item._tag === "control" && item.controller !== "you",
+        ),
+      ).toEqual([]);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "pausing a controlling viewer releases held keys and mouse buttons in order while keeping control",
   () =>
@@ -2504,11 +2528,32 @@ it.effect(
         finish.resolve({ result: { value: "finished" } });
         expect(yield* Fiber.join(running)).toBe("finished");
         yield* Fiber.join(takeover);
+        const status = yield* broker.invoke<PreviewAutomationStatus>({
+          scope,
+          tabId,
+          operation: "status",
+          input: {},
+        });
+        expect(status.control).toMatchObject({ owner: "human", ownedByCaller: true });
+        const observed = yield* broker.invoke<PreviewAutomationSnapshot>({
+          scope,
+          tabId,
+          operation: "snapshot",
+          input: {},
+        });
+        const observedRef = /\[ref=([^\]]+)\]/.exec(String(observed.accessibilityTree))![1]!;
         yield* viewer.input({ type: "releaseControl" });
-        const stale = yield* broker
-          .invoke<void>({ scope, tabId, operation: "click", input: { locator: `aria-ref=${ref}` } })
-          .pipe(Effect.flip);
-        expect(stale._tag).toBe("PreviewAutomationInvalidSelectorError");
+        for (const staleRef of [ref, observedRef]) {
+          const stale = yield* broker
+            .invoke<void>({
+              scope,
+              tabId,
+              operation: "click",
+              input: { locator: `aria-ref=${staleRef}` },
+            })
+            .pipe(Effect.flip);
+          expect(stale._tag).toBe("PreviewAutomationInvalidSelectorError");
+        }
         expect(contexts[0]!.page.locator).not.toHaveBeenCalled();
         expect(
           yield* broker.invoke({
@@ -3367,6 +3412,32 @@ it.effect("a desktop tab reports the size the desktop draws after a resize", () 
   ).pipe(Effect.provide(layer)),
 );
 
+it.effect("tells a desktop tab's viewers when the desktop closes a dialog", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { viewer, context, cdp } = yield* openDesktopViewer;
+      context.page.emit("dialog", {
+        type: () => "beforeunload",
+        message: () => "",
+        defaultValue: () => "",
+        accept: async () => undefined,
+        dismiss: async () => undefined,
+      });
+      expect(yield* Queue.clear(viewer.output)).toContainEqual(
+        expect.objectContaining({
+          _tag: "control",
+          dialog: expect.objectContaining({ type: "beforeunload" }),
+        }),
+      );
+      // The person at the desktop answered it there, so no viewer did.
+      yield* Effect.promise(() => cdp.emitAsync("Page.javascriptDialogClosed"));
+      expect(yield* Queue.clear(viewer.output)).toContainEqual(
+        expect.objectContaining({ _tag: "control", dialog: null }),
+      );
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
 it.effect("a stalled desktop viewer still gets its size, control and reconnect", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -4124,118 +4195,23 @@ it.effect("a popup opens in its opener's appearance and names its opener", () =>
   ).pipe(Effect.provide(layer)),
 );
 
-it.live("a page's title change without navigation reaches its session", () =>
-  Effect.gen(function* () {
-    const native = yield* Effect.acquireRelease(
-      Effect.promise(() => chromium.launch({ headless: true })),
-      (browser) => Effect.promise(() => browser.close()),
-    );
-    const context = yield* Effect.promise(() => native.newContext());
-    yield* Effect.promise(() =>
-      context.route("**/*", (route) =>
-        route.fulfill({ contentType: "text/html", body: "<title>Original</title>" }),
-      ),
-    );
-    let watched = Promise.withResolvers<void>();
-    const newSession = context.newCDPSession.bind(context);
-    vi.spyOn(context, "newCDPSession").mockImplementation(async (page) => {
-      const cdp = await newSession(page);
-      const send = cdp.send.bind(cdp);
-      vi.spyOn(cdp, "send").mockImplementation((...args) => {
-        const result = send(...args);
-        if (
-          args[0] === "Runtime.evaluate" &&
-          args[1] &&
-          "awaitPromise" in args[1] &&
-          args[1].awaitPromise
-        ) {
-          void send("Runtime.evaluate", { expression: "0" }).then(
-            () => watched.resolve(),
-            // The browser can close while the last probe is pending.
-            () => undefined,
-          );
-        }
-        return result;
-      });
-      return cdp;
-    });
-    realContextOverride = context;
-    yield* Effect.gen(function* () {
+it.effect("a popup that loaded before it was adopted reports success", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
       const browser = yield* ServerBrowser.ServerBrowser;
       const manager = yield* Manager.PreviewManager;
-      const events = yield* manager.subscribeEvents;
-      const opened = yield* manager.open({
-        threadId: testThread.threadId,
-        runtime: "server",
-        url: "https://fixture.test/",
-      });
+      yield* Effect.yieldNow;
+      const opened = yield* manager.open({ threadId: scope.thread.threadId, runtime: "server" });
       yield* browser.attachViewer(viewerInput(opened.tabId, true));
-      const successes: Array<{ title: string; url: string; back: boolean; forward: boolean }> = [];
-      const navigatedTo = Effect.fn(function* (title: string) {
-        for (;;) {
-          const event = yield* PubSub.take(events);
-          if (event.type !== "navigated") continue;
-          const { navStatus } = event.snapshot;
-          if (navStatus._tag === "Success") {
-            successes.push({
-              title: navStatus.title,
-              url: navStatus.url,
-              back: event.snapshot.canGoBack,
-              forward: event.snapshot.canGoForward,
-            });
-            if (navStatus.title === title) return navStatus;
-          }
-        }
-      });
-      expect((yield* navigatedTo("Original"))._tag).toBe("Success");
-      const page = context.pages()[0]!;
-      yield* Effect.promise(() => watched.promise);
-      watched = Promise.withResolvers<void>();
-      yield* Effect.promise(() =>
-        page.evaluate("document.head.replaceWith(document.head.cloneNode(true))"),
-      );
-      for (const title of ["Replaced", "Updated", "Final"]) {
-        if (title === "Final")
-          yield* Effect.promise(() =>
-            page.evaluate(
-              "document.documentElement.replaceWith(document.documentElement.cloneNode(true))",
-            ),
-          );
-        yield* Effect.promise(() =>
-          page.evaluate(
-            `document.title = ${JSON.stringify(title)}; ${title === "Updated" ? "history.pushState({}, '', '/next')" : ""}`,
-          ),
-        );
-        expect(yield* navigatedTo(title)).toEqual({
-          _tag: "Success",
-          url: title === "Replaced" ? "https://fixture.test/" : "https://fixture.test/next",
-          title,
-        });
-        yield* Effect.promise(() => watched.promise);
-        watched = Promise.withResolvers<void>();
-      }
-      expect(successes.filter(({ title }) => title === "Updated")).toEqual([
-        { title: "Updated", url: "https://fixture.test/next", back: true, forward: false },
-      ]);
-      yield* Effect.promise(() =>
-        context.route("**/drawing.svg", (route) =>
-          route.fulfill({
-            contentType: "image/svg+xml",
-            body: '<svg xmlns="http://www.w3.org/2000/svg"><title>Drawing</title></svg>',
-          }),
-        ),
-      );
-      yield* Effect.promise(() => page.goto("https://fixture.test/drawing.svg"));
-      yield* navigatedTo("Drawing");
-      yield* Effect.promise(() => watched.promise);
-      yield* Effect.promise(() =>
-        page.evaluate("document.querySelector('title').textContent = 'Renamed drawing'"),
-      );
-      expect(yield* navigatedTo("Renamed drawing")).toEqual({
-        _tag: "Success",
-        url: "https://fixture.test/drawing.svg",
-        title: "Renamed drawing",
-      });
-    }).pipe(Effect.provide(layer));
-  }).pipe(Effect.scoped),
+      const events = yield* manager.subscribeEvents;
+      const popup = makeContext().page;
+      popup.commit("http://localhost:5173/popup");
+      contexts[0]!.page.emit("popup", popup);
+      let event = yield* PubSub.take(events);
+      while (event.type !== "navigated" || event.snapshot.navStatus._tag !== "Success")
+        event = yield* PubSub.take(events);
+      expect(event.snapshot.openerTabId).toBe(opened.tabId);
+      expect(event.snapshot.navStatus).toMatchObject({ url: "http://localhost:5173/popup" });
+    }),
+  ).pipe(Effect.provide(layer)),
 );

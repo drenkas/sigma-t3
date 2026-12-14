@@ -10,7 +10,6 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import {
   deriveWorkflowGroups,
   projectedSubagentsToRuntime,
-  type RuntimeSubagent,
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
 import { deriveProviderSubagentStatus } from "@t3tools/client-runtime/state/thread-execution";
@@ -25,12 +24,12 @@ import {
   type ThreadRelationshipEdge,
   type ThreadRelationshipWalkRow,
 } from "@t3tools/client-runtime/state/thread-relationships";
+import { partitionProjectionSubagents } from "@t3tools/client-runtime/state/thread-subagents";
 import {
   canDetachThreadProviderSession,
   resolveLatestMergeBackRun,
 } from "@t3tools/client-runtime/state/thread-workflows";
 import {
-  isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
   NodeId,
   type EnvironmentId,
@@ -56,6 +55,7 @@ import {
   MessagesSquareIcon,
   MoreHorizontalIcon,
   NetworkIcon,
+  PanelRightIcon,
   PlusIcon,
   SquareIcon,
   UnplugIcon,
@@ -92,8 +92,18 @@ import { AgentElapsed } from "./AgentElapsed";
 import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 import { ThreadLineageGraph } from "./ThreadLineageGraph";
 import { ThreadLineageWorkflowRow } from "./ThreadLineageWorkflowRow";
+import { reconcileProjectedSubagent } from "./threadSubagentsPanel.logic";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
+import { useStableCallback } from "../../hooks/useStableCallback";
+import { useOwnerWindow } from "../../lib/ownerWindow";
+import { requestWorkspaceFocus } from "../../lib/workspaceFocus";
 import { openSideThread, resolveThreadOpenRoute } from "../../lib/sideChatPane";
+import {
+  rightPanelHostRef,
+  selectThreadRightPanelState,
+  useRightPanelStore,
+  withoutConversationSurfaces,
+} from "../../rightPanelStore";
 
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
@@ -101,6 +111,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
 import { Spinner } from "../ui/spinner";
 import { cn } from "~/lib/utils";
+import { textDirection } from "~/textDirection";
 import {
   THREAD_DETAILS_PANEL_CHEVRON_CLASS,
   THREAD_DETAILS_PANEL_ICON_CLASS,
@@ -269,7 +280,9 @@ function relationshipThreadTitle(input: {
 function LineageTooltipContent(props: { readonly title: string; readonly hint: string }) {
   return (
     <>
-      <span className="block font-medium">{props.title}</span>
+      <span className="block font-medium" dir={textDirection(props.title)}>
+        {props.title}
+      </span>
       <span className="block text-muted-foreground">{props.hint}</span>
     </>
   );
@@ -306,37 +319,6 @@ function LineageSubagentTooltip({
       childThread={child}
     />
   );
-}
-
-function currentSubagent<Agent extends RuntimeSubagent>(
-  agent: Agent | undefined,
-  childThread: OrchestrationV2ThreadShell | null | undefined,
-): Agent | undefined {
-  if (!agent || !childThread || isOrchestrationV2WorkActive(agent.status)) return agent;
-  const liveStatus =
-    childThread.activityRunStatus ?? (childThread.status === "queued" ? "queued" : null);
-  const newerRun =
-    childThread.latestRunRequestedAt &&
-    DateTime.toEpochMillis(childThread.latestRunRequestedAt) >
-      Date.parse(agent.completedAt ?? agent.startedAt ?? agent.updatedAt);
-  if (!liveStatus && !newerRun) return agent;
-  const status = liveStatus ?? childThread.status;
-  const startedAt = liveStatus ? childThread.activityRunStartedAt : childThread.latestRunStartedAt;
-  const completedAt = liveStatus ? null : childThread.latestRunCompletedAt;
-  return {
-    ...agent,
-    status:
-      status === "preparing" || status === "starting" || status === "queued"
-        ? "pending"
-        : status === "rolled_back"
-          ? "interrupted"
-          : status,
-    startedAt: startedAt ? DateTime.formatIso(startedAt) : null,
-    completedAt: completedAt ? DateTime.formatIso(completedAt) : null,
-    progress: null,
-    result: null,
-    error: null,
-  };
 }
 
 /**
@@ -577,6 +559,30 @@ export function ThreadRelationshipsPanel(props: {
       : null;
   const parentProjection = useQuietThreadProjection(parentRef)?.projection;
   const navigate = useNavigate();
+  const view = useOwnerWindow();
+  const subagentsOpen = useRightPanelStore((state) => {
+    const stored = selectThreadRightPanelState(state.byThreadKey, rightPanelHostRef(ref));
+    const panel = view !== window ? withoutConversationSurfaces(stored) : stored;
+    return panel.isOpen && panel.activeSurfaceId === "subagents";
+  });
+  const toggleSubagents = () => {
+    const panels = useRightPanelStore.getState();
+    if (subagentsOpen) {
+      panels.setMaximized(rightPanelHostRef(ref), false);
+      panels.close(ref);
+      // Closing the panel can remount this button in the inline details card.
+      requestWorkspaceFocus(
+        {
+          area: "details",
+          selector: '[data-thread-details-panel="inline"] [data-lineage-subagents]',
+        },
+        view.document,
+      );
+    } else {
+      panels.open(ref, "subagents");
+    }
+  };
+  const onToggleSubagents = useStableCallback(toggleSubagents);
   const trigger = useSideThreadTrigger();
   const mergeBack = useAtomCommand(threadEnvironment.mergeBack);
   const stopSession = useAtomCommand(threadEnvironment.stopSession);
@@ -684,14 +690,16 @@ export function ThreadRelationshipsPanel(props: {
         }),
   );
   const resolvedThreadTitles = threadTitles.data ?? {};
-  // Omitted and archived threads remain reachable; only a settled lookup proves one is gone.
+  // Transfers can outlive their endpoints, so wait for the lookup before rendering a transfer-only row.
   const visibleRelationships = relationshipRows.filter(
     ({ threadId, edge }) =>
       edge.kind === "subagent" ||
       !unlistedThreadIds.includes(threadId) ||
-      !threadTitles.isSuccess ||
-      threadTitles.isPending ||
-      Object.hasOwn(resolvedThreadTitles, threadId),
+      Object.hasOwn(resolvedThreadTitles, threadId) ||
+      ((!threadTitles.isSuccess || threadTitles.isPending) &&
+        (edge.kind !== "transfer" ||
+          graph.nodes.get(threadId)?.missing !== true ||
+          threadTitles.error !== null)),
   );
   const canDetach = projection ? canDetachThreadProviderSession(projection) : false;
 
@@ -766,6 +774,7 @@ export function ThreadRelationshipsPanel(props: {
 
   // A linked environment's agent may have delegated this thread from there.
   const delegatedFrom = currentThread?.delegatedFrom;
+  const hasProjectionSubagents = partitionProjectionSubagents(projection).eligible.length > 0;
 
   const lineageVisible =
     props.showLineage &&
@@ -775,6 +784,7 @@ export function ThreadRelationshipsPanel(props: {
       runningCount > 0 ||
       remoteActive.length > 0 ||
       remotePrevious.length > 0 ||
+      hasProjectionSubagents ||
       delegatedFrom !== undefined ||
       // Disconnect lives in this heading, so a thread with only side chats still shows it.
       (canDetach && sideChats.length > 0));
@@ -790,6 +800,7 @@ export function ThreadRelationshipsPanel(props: {
     const routeRef = resolveThreadOpenRoute(
       scopeThreadRef(props.environmentId, threadId),
       graph.nodes.get(threadId)?.thread ?? null,
+      view !== window,
     );
     if (routeRef.threadId === ref.threadId) return;
     void navigate({
@@ -918,7 +929,9 @@ export function ThreadRelationshipsPanel(props: {
     const projectedAgent = isSubagent && !isParent ? subagentsByThreadId.get(threadId) : undefined;
     const workflowGroup =
       projectedAgent === undefined ? undefined : workflowGroupsById.get(projectedAgent.id);
-    const agent = workflowGroup ? projectedAgent : currentSubagent(projectedAgent, childThread);
+    const agent = workflowGroup
+      ? projectedAgent
+      : (reconcileProjectedSubagent(projectedAgent, childThread) ?? undefined);
     const failed = rowStatus === "failed" || rowStatus === "error";
     const canStop =
       agent &&
@@ -996,7 +1009,10 @@ export function ThreadRelationshipsPanel(props: {
           status={rowStatus}
         />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-left text-sm font-medium leading-4 text-foreground/85">
+          <span
+            className="block truncate text-left text-sm font-medium leading-4 text-foreground/85"
+            dir={textDirection(threadTitle)}
+          >
             {threadTitle}
           </span>
         </span>
@@ -1152,6 +1168,14 @@ export function ThreadRelationshipsPanel(props: {
     );
   };
 
+  const hasSubagents =
+    active.length > 0 ||
+    previous.length > 0 ||
+    remoteActive.length > 0 ||
+    remotePrevious.length > 0 ||
+    hasProjectionSubagents;
+  const panelLabel = subagentsOpen ? gt`Close right panel` : gt`Open subagents in panel`;
+
   return (
     <TooltipProvider>
       {lineageVisible ? (
@@ -1164,6 +1188,7 @@ export function ThreadRelationshipsPanel(props: {
           }
           // A lone "Previous agents" row names itself; the heading returns for status or actions.
           showHeading={
+            hasSubagents ||
             runningCount > 0 ||
             canDetach ||
             related.length > 0 ||
@@ -1173,29 +1198,47 @@ export function ThreadRelationshipsPanel(props: {
           }
           data-thread-relationships-panel
           actions={
-            <>
-              <Tooltip>
-                <TooltipTrigger
+            <div className="flex items-center gap-0.5">
+              <SharedTooltipTrigger
+                render={
+                  <ThreadDetailsControl
+                    size="icon-xs"
+                    variant="ghost"
+                    part="icon"
+                    aria-label={
+                      showGraph ? gt`Show lineage as a list` : gt`Show lineage as a graph`
+                    }
+                    onClick={() => setShowGraph(!showGraph)}
+                  />
+                }
+                label={showGraph ? gt`List` : gt`Graph`}
+                side="left"
+              >
+                {showGraph ? (
+                  <ListIcon className="size-3.5" />
+                ) : (
+                  <NetworkIcon className="size-3.5" />
+                )}
+              </SharedTooltipTrigger>
+              {hasSubagents ? (
+                <SharedTooltipTrigger
                   render={
                     <ThreadDetailsControl
                       size="icon-xs"
                       variant="ghost"
                       part="icon"
-                      aria-label={
-                        showGraph ? gt`Show lineage as a list` : gt`Show lineage as a graph`
-                      }
-                      onClick={() => setShowGraph(!showGraph)}
+                      data-lineage-subagents
+                      aria-label={panelLabel}
+                      aria-expanded={subagentsOpen}
+                      onClick={onToggleSubagents}
                     />
                   }
+                  label={panelLabel}
+                  side="left"
                 >
-                  {showGraph ? (
-                    <ListIcon className="size-3.5" />
-                  ) : (
-                    <NetworkIcon className="size-3.5" />
-                  )}
-                </TooltipTrigger>
-                <TooltipPopup side="left">{showGraph ? gt`List` : gt`Graph`}</TooltipPopup>
-              </Tooltip>
+                  <PanelRightIcon className="size-3.5" />
+                </SharedTooltipTrigger>
+              ) : null}
               {canDetach ? (
                 <Menu>
                   <MenuTrigger
@@ -1219,7 +1262,7 @@ export function ThreadRelationshipsPanel(props: {
                   </MenuPopup>
                 </Menu>
               ) : null}
-            </>
+            </div>
           }
         >
           {delegatedFrom === undefined ? null : (

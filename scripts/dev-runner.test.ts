@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - builds real worktree layouts on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- builds real worktree layouts on disk.
 import * as ByteSize from "effect/ByteSize";
 import * as Logger from "effect/Logger";
 import * as FileSystem from "effect/FileSystem";

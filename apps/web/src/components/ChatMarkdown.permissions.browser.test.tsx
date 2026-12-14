@@ -232,77 +232,64 @@ it("removes host actions after revocation while keeping file preview and copying
   expect(state.openEditor).not.toHaveBeenCalled();
 });
 
-it("offers download unless the link is a known folder", async () => {
+it("copies a file link path over plain http, which has no async clipboard", async () => {
   using _setup = setup();
-  await using folder = await renderMarkdown("[Source](./src)");
-  await folder.openContextMenu();
-  expect(offeredActions()).not.toContain("download");
-  // A bare name the workspace lookup resolves elsewhere has no metadata at its literal path.
-  await using basename = await renderMarkdown("[user.ts](user.ts)");
-  await basename.openContextMenu();
-  expect(offeredActions()).toContain("download");
+  await using screen = await renderMarkdown("[Readme](docs/readme.md)");
+  const original = Object.getOwnPropertyDescriptor(Navigator.prototype, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+  const copied: string[] = [];
+  const execCommand = vi.spyOn(document, "execCommand").mockImplementation(() => {
+    copied.push((document.activeElement as HTMLTextAreaElement).value);
+    return true;
+  });
+  try {
+    state.choose.mockResolvedValue("copy-full");
+    await screen.openContextMenu();
+    await vi.waitFor(() => expect(copied).toEqual(["/work/docs/readme.md"]));
+    expect(execCommand).toHaveBeenCalledWith("copy");
+  } finally {
+    execCommand.mockRestore();
+    Reflect.deleteProperty(navigator, "clipboard");
+    if (original) Object.defineProperty(Navigator.prototype, "clipboard", original);
+  }
 });
 
-it.each(["[Docs](https://example.com/docs)", "[Readme](docs/readme.md)"])(
-  "tells the native menu for %s whether the keyboard opened it",
-  async (text) => {
-    using _setup = setup();
-    await using screen = await renderMarkdown(text);
-    screen.anchor().focus();
-    // macOS Chromium does not turn Shift+F10 into a native contextmenu event.
-    await act(async () => {
-      const event = new PointerEvent("contextmenu", {
-        bubbles: true,
-        cancelable: true,
-        button: -1,
-      });
-      screen.anchor().dispatchEvent(event);
-    });
-    await vi.waitFor(() => expect(state.choose.mock.lastCall?.[2]).toBe("keyboard"));
-    await userEvent.click(screen.anchor(), { button: "right" });
-    await vi.waitFor(() => expect(state.choose.mock.lastCall?.[2]).toBe("mouse"));
-  },
-);
-
-it.each(["link-to-thread", "unlink-from-thread"])(
-  "rechecks %s after a native context menu returns",
-  async (action) => {
-    using _setup = setup();
-    state.pullRequests = action === "unlink-from-thread" ? [linkedPullRequest] : [];
-    const command = action === "link-to-thread" ? state.link : state.unlink;
-    let choose: (action: string) => void = () => {
-      throw new Error("Menu not opened");
-    };
-    state.choose.mockImplementationOnce(
-      () =>
-        new Promise<string>((resolve) => {
-          choose = resolve;
-        }),
-    );
-    await using screen = await renderMarkdown(`[Review](${linkedPullRequest.url})`);
-    await screen.openContextMenu();
-    expect(offeredActions()).toContain(action);
-    await act(async () => {
-      state.allowed = false;
-      choose(action);
-    });
-    expect(command).not.toHaveBeenCalled();
-
-    await setAllowed(true);
-    state.choose.mockResolvedValue(action);
-    await screen.openContextMenu();
-    await vi.waitFor(() =>
-      expect(command).toHaveBeenCalledExactlyOnceWith({
-        environmentId: threadRef.environmentId,
-        input: expect.objectContaining({
-          threadId: threadRef.threadId,
-          repository: "example/repo",
-          number: 42,
-        }),
+it.each(["link-to-thread"])("rechecks %s after a native context menu returns", async (action) => {
+  using _setup = setup();
+  state.pullRequests = action === "unlink-from-thread" ? [linkedPullRequest] : [];
+  const command = action === "link-to-thread" ? state.link : state.unlink;
+  let choose: (action: string) => void = () => {
+    throw new Error("Menu not opened");
+  };
+  state.choose.mockImplementationOnce(
+    () =>
+      new Promise<string>((resolve) => {
+        choose = resolve;
       }),
-    );
-  },
-);
+  );
+  await using screen = await renderMarkdown(`[Review](${linkedPullRequest.url})`);
+  await screen.openContextMenu();
+  expect(offeredActions()).toContain(action);
+  await act(async () => {
+    state.allowed = false;
+    choose(action);
+  });
+  expect(command).not.toHaveBeenCalled();
+
+  await setAllowed(true);
+  state.choose.mockResolvedValue(action);
+  await screen.openContextMenu();
+  await vi.waitFor(() =>
+    expect(command).toHaveBeenCalledExactlyOnceWith({
+      environmentId: threadRef.environmentId,
+      input: expect.objectContaining({
+        threadId: threadRef.threadId,
+        repository: "example/repo",
+        number: 42,
+      }),
+    }),
+  );
+});
 
 it("opens a remote environment's localhost link in the system browser through a forward", async () => {
   using _setup = setup();

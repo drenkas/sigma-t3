@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Executes the real installer with isolated homes and download sentinels.
+// oxlint-disable effecttsgo/node-builtin-import -- Executes the real installer with isolated homes and download sentinels.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
