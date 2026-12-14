@@ -1,6 +1,10 @@
 import { copySnapshot } from "./copySnapshot";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { recordingFile } from "../files/voiceWaveform";
+import { CapsuleControl } from "../sigma/capsules/CapsuleControl";
+import { WorkspaceControl } from "../sigma/workspace/WorkspaceDialog";
+import { isWorkspaceCapsule } from "../sigma/workspace/workspaceModel";
+import { TeamsControl } from "../sigma/teams/TeamsControl";
 import { VoiceInputSetup } from "./VoiceInputSetup";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
 import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferences";
@@ -50,6 +54,7 @@ import type {
   RuntimeRequestId,
   ScopedThreadRef,
   ServerProvider,
+  ThreadGroup,
   ThreadId,
 } from "@t3tools/contracts";
 import {
@@ -523,6 +528,8 @@ export interface ChatComposerProps {
   activeThreadModelSelection: ModelSelection | null | undefined;
   reportedModelSelection?: ModelSelection | null;
   activeProjectId: ProjectId | null;
+  projectRoot: string | null;
+  threadGroup: ThreadGroup | null | undefined;
   projectName?: string | undefined;
 
   compactThreadUnavailable: boolean;
@@ -3214,6 +3221,39 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       : expandedControlsIconOnlyBlockCount;
   const composerControls = (
     <RuntimeModeLimitsTargetContext value={runtimeModeLimitsFor}>
+      {activeThreadId && canOperateThread && !showProviderUnavailable ? (
+        <div
+          key={JSON.stringify([environmentId, activeProjectId, activeThreadId])}
+          data-sigma-controls
+          className="flex shrink-0 items-center gap-0.5"
+        >
+          {activeProjectId &&
+          props.projectRoot &&
+          isWorkspaceCapsule(props.projectRoot, activeProjectId) ? (
+            <WorkspaceControl
+              environmentId={environmentId}
+              projectId={activeProjectId}
+              workspaceRoot={props.projectRoot}
+            />
+          ) : (
+            <CapsuleControl
+              environmentId={environmentId}
+              projectId={activeProjectId}
+              threadId={activeThreadId}
+              workspaceRoot={props.projectRoot}
+              group={props.threadGroup ?? null}
+            />
+          )}
+          <TeamsControl
+            groupId={props.threadGroup?.id ?? null}
+            environmentId={environmentId}
+            projectId={activeProjectId}
+            threadId={activeThreadId}
+            providers={providerStatuses}
+            lead={selectedModelSelection}
+          />
+        </div>
+      ) : null}
       <ComposerControlsBar
         environmentId={environmentId}
         workspaceCwd={gitCwd}

@@ -1,5 +1,6 @@
 import { ScheduledTaskId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
+import { withSigmaContext } from "../sigma/context";
 
 import {
   buildComposerPromptHistoryEntries,
@@ -24,6 +25,28 @@ function forward(position: ComposerPromptHistoryPosition | null, currentPrompt: 
 }
 
 describe("recallableComposerPrompt", () => {
+  it("recalls only the request and sends the selected Sigma context once per change", () => {
+    const sent = withSigmaContext("Build it", [], "Review team", "First brief");
+    const history = [
+      { role: "user", text: sent },
+      { role: "assistant", text: "Done" },
+    ];
+    expect(sent).toContain("Review team");
+    expect(sent).toContain("First brief");
+    expect(recallableComposerPrompt(sent)).toBe("Build it");
+    expect(withSigmaContext("Continue", history, "Review team", "First brief")).toBe("Continue");
+    expect(withSigmaContext("Continue", history, "Review team", "Second brief")).toContain(
+      "Second brief",
+    );
+    expect(withSigmaContext("/compact", history, "Review team", "Second brief")).toBe("/compact");
+    const detached = withSigmaContext("Continue", history, "", undefined);
+    expect(detached).not.toContain("First brief");
+    expect(detached).toContain("Stop using");
+    expect(
+      withSigmaContext("Next", [...history, { role: "user", text: detached }], "", undefined),
+    ).toBe("Next");
+  });
+
   it("removes canonical references without restoring dangling chips", () => {
     const sent =
       "Look at [Terminal](t3-context://v1/terminal/term-1) please\n    indented  code\n![image](t3-context://v1/image/img-1)";

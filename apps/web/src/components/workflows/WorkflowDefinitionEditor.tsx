@@ -32,6 +32,7 @@ import {
   staleAfterSave,
 } from "./WorkflowDefinitionEditor.logic";
 import { WorkflowsEmpty } from "./WorkflowsEmpty";
+import { TeamWorkflowDialog } from "../sigma/TeamWorkflowDialog";
 
 type DefinitionEditor = Editor<"file", undefined, undefined>;
 const createEditor: EditorFactory<undefined, undefined> = (editorType, options, editStateKey) =>
@@ -390,6 +391,7 @@ export default function WorkflowDefinitionEditor({
   });
   const gt = useGT();
   const [naming, setNaming] = useState<string | null>(null);
+  const [teamDraft, setTeamDraft] = useState<{ name: string; source: string } | null>(null);
   // What the last delete said, on the page it belongs to: the file, or the list once it is gone.
   const [refusal, setRefusal] = useState<{
     readonly at: string | null;
@@ -425,6 +427,7 @@ export default function WorkflowDefinitionEditor({
   const begin = () => {
     const wanted = (naming ?? "").trim();
     if (wanted === "") return;
+    setTeamDraft(null);
     setNaming(null);
     open(/\.(ts|mts|js|mjs)$/.test(wanted) ? wanted : `${wanted}.ts`);
   };
@@ -496,7 +499,9 @@ export default function WorkflowDefinitionEditor({
             source={shown?.source ?? ""}
             revision={revision}
             onDisk={shown?.problems ?? []}
-            {...(shown === null ? { draft: NEW_FILE } : {})}
+            {...(shown === null
+              ? { draft: teamDraft?.name === file ? teamDraft.source : NEW_FILE }
+              : {})}
             offline={away !== null}
             onDelete={single || shown === null ? undefined : () => removeFile(file)}
             onClose={() => onOpen(null)}
@@ -512,7 +517,7 @@ export default function WorkflowDefinitionEditor({
       {between}
       <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-auto">
         <div className="mx-auto w-full max-w-3xl space-y-3 p-4 sm:p-6">
-          <div className="flex items-start gap-3">
+          <div className="flex flex-wrap items-start gap-3">
             <p className="min-w-0 flex-1 text-xs text-muted-foreground">
               <T>
                 Every file in{" "}
@@ -523,10 +528,20 @@ export default function WorkflowDefinitionEditor({
               </T>
             </p>
             {single || !canChange ? null : naming === null ? (
-              <Button size="sm" variant="outline" onClick={() => setNaming("")}>
-                <PlusIcon />
-                <T>New file</T>
-              </Button>
+              <>
+                <TeamWorkflowDialog
+                  environmentId={environmentId}
+                  files={files}
+                  onDraft={(name, source) => {
+                    setTeamDraft({ name, source });
+                    open(name);
+                  }}
+                />
+                <Button size="sm" variant="outline" onClick={() => setNaming("")}>
+                  <PlusIcon />
+                  <T>New file</T>
+                </Button>
+              </>
             ) : (
               <form
                 className="flex shrink-0 items-center gap-1"

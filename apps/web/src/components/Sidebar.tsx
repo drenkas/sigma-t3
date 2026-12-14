@@ -275,6 +275,7 @@ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
+import { CapsuleSidebar } from "./sigma/workspace/CapsuleSidebar";
 import {
   composerDraftHasUserContent,
   DraftId,
@@ -3574,6 +3575,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? shortcutLabelForCommand(keybindings, "chat.newLocal")
       : undefined);
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
+  const startCapsuleChat = useStableCallback((projectRef: ScopedProjectRef) => {
+    if (isMobile) setOpenMobile(false);
+    void handleNewThread(projectRef);
+  });
   return (
     <SidebarFolderDrop>
       <SidebarChromeHeader isElectron={isElectron} />
@@ -3606,6 +3611,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   onToggleProjectScopeKey={toggleProjectScopeKey}
                   onOpenProjectSettings={openProjectSettings}
                   onOpenAddProject={openAddProjectCommandPalette}
+                />
+              }
+              capsules={
+                <CapsuleSidebar
+                  projects={projects}
+                  projectGroups={projectGroups}
+                  primaryEnvironmentId={primaryEnvironmentId}
+                  connectedEnvironmentIds={connectedEnvironmentIds}
+                  environmentLabelById={environmentLabelById}
+                  projectScopeKeys={projectScopeKeys}
+                  onShowChats={setProjectScopeKeys}
+                  onNewChat={startCapsuleChat}
                 />
               }
               onNewThread={handleNewThreadClick}

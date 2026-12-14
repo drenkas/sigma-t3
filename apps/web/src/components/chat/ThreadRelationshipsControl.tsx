@@ -59,6 +59,7 @@ import {
   PlusIcon,
   SquareIcon,
   UnplugIcon,
+  WaypointsIcon,
 } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { useRef, useState, type ComponentProps, type ReactNode } from "react";
@@ -104,6 +105,7 @@ import {
   useRightPanelStore,
   withoutConversationSurfaces,
 } from "../../rightPanelStore";
+import { AgentGraphDialog } from "../sigma/graph/AgentGraphDialog";
 
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
@@ -598,6 +600,7 @@ export function ThreadRelationshipsPanel(props: {
   const [showGraph, setShowGraph] = useState(false);
   const { presentationById: environmentsById } = useEnvironments();
   const [expandedPreviousKey, setExpandedPreviousKey] = useState<string | null>(null);
+  const [graphOpen, setGraphOpen] = useState(false);
   const threadScopeKey = scopedThreadKey(ref);
   const previousExpanded = expandedPreviousKey === threadScopeKey;
   // Derive graphs after hooks to preserve their compiler cache.
@@ -790,8 +793,11 @@ export function ThreadRelationshipsPanel(props: {
       (canDetach && sideChats.length > 0));
   const sideChatsVisible = props.showSideChats && sideChats.length > 0;
   const runningSideChats = sideChats.filter(({ edge }) => edge.status === "running").length;
+  // A thread with no relations still has an execution log worth opening.
+  const graphAvailable =
+    props.showLineage && (lineageVisible || (projection?.runs.length ?? 0) > 0);
 
-  if (!lineageVisible && !sideChatsVisible) {
+  if (!lineageVisible && !sideChatsVisible && !graphAvailable) {
     return null;
   }
 
@@ -897,6 +903,43 @@ export function ThreadRelationshipsPanel(props: {
       toastManager.add({ type: "error", title: gt`Could not stop workflow` });
     }
   };
+
+  const openGraphThread = (threadId: ThreadId) => {
+    setGraphOpen(false);
+    const thread = graph.nodes.get(threadId)?.thread;
+    const isChild =
+      subagentsByThreadId.has(threadId) || thread?.lineage.parentThreadId === props.threadId;
+    if (
+      isChild &&
+      (subagentsByThreadId.has(threadId) ||
+        thread?.lineage.sideChat === true ||
+        thread?.lineage.relationshipToParent === "subagent")
+    ) {
+      openSideThreadRow(threadId, "primary");
+    } else {
+      openThread(threadId);
+    }
+  };
+
+  const agentGraphRow = (
+    <ul className="m-0 list-none p-0">
+      <li className="group relative flex h-8 items-center rounded-lg">
+        <ThreadDetailsControl
+          size="sm"
+          variant="ghost"
+          part="row"
+          aria-haspopup="dialog"
+          onClick={() => setGraphOpen(true)}
+        >
+          <WaypointsIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+          <span className="min-w-0 flex-1 truncate text-left text-sm font-medium leading-4 text-foreground/85">
+            <T>Agent graph and log</T>
+          </span>
+          <ArrowRightIcon className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+        </ThreadDetailsControl>
+      </li>
+    </ul>
+  );
 
   const parentTitle =
     mergeTargetThreadId === null
@@ -1178,6 +1221,32 @@ export function ThreadRelationshipsPanel(props: {
 
   return (
     <TooltipProvider>
+      {graphAvailable ? (
+        <AgentGraphDialog
+          open={graphOpen}
+          onOpenChange={setGraphOpen}
+          environmentId={props.environmentId}
+          threadId={props.threadId}
+          graph={graph}
+          projection={projection}
+          providers={providers}
+          titles={resolvedThreadTitles}
+          isHidden={(threadId) =>
+            isHiddenRelation(threadId) ||
+            (hidingAnywhere && graph.nodes.get(threadId)?.missing === true)
+          }
+          onOpenThread={openGraphThread}
+        />
+      ) : null}
+      {graphAvailable && !lineageVisible ? (
+        <ThreadDetailsSection
+          headingId="thread-details-lineage-heading"
+          title={gt({ context: "thread details section: parent and child agents" })`Lineage`}
+          data-thread-relationships-panel
+        >
+          {agentGraphRow}
+        </ThreadDetailsSection>
+      ) : null}
       {lineageVisible ? (
         <ThreadDetailsSection
           headingId="thread-details-lineage-heading"
@@ -1323,6 +1392,7 @@ export function ThreadRelationshipsPanel(props: {
               }
             </ThreadLineageGroup>
           ))}
+          {agentGraphRow}
         </ThreadDetailsSection>
       ) : null}
       {sideChatsVisible ? (

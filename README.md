@@ -1,227 +1,66 @@
-<div align="center">
+# Sigma UI
 
-<img src="./assets/prod/black-macos-1024.png" alt="Sigma T3 logo" width="148" />
+Sigma UI is a custom frontend for [T3 Code Desktop](https://t3.codes/download). Use one chat to work across repositories, choose a team of agents, and follow their work in a graph and execution log.
 
-# Sigma T3
+The desktop app provides the server, provider connections, and chat history. Sigma UI runs in the desktop window. You only need to build the web client.
 
-**A control surface for coding agents, built on [T3 Code](https://github.com/pingdotgg/t3code), with agent teams, a lineage graph and multi-folder projects on top.**
+## Build and connect
 
-[![Based on T3 Code](https://img.shields.io/badge/based%20on-T3%20Code-0B0C10?style=flat-square)](https://github.com/pingdotgg/t3code)
-[![Upstream sync](https://img.shields.io/badge/upstream%20sync-daily-7C8CFF?style=flat-square)](./docs/operations/sigma-upstream-sync.md)
-[![Last commit](https://img.shields.io/github/last-commit/drenkas/sigma-t3?style=flat-square&color=7C8CFF)](https://github.com/drenkas/sigma-t3/commits/main)
-[![Status](https://img.shields.io/badge/status-actively%20maintained-2EA043?style=flat-square)](https://github.com/drenkas/sigma-t3/commits/main)
-[![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square)](./LICENSE)
+Check **About T3 Code** and install [Vite+](https://viteplus.dev/guide/). For **T3 Code 0.1.16**, use the matching Sigma UI snapshot. From the repository root, create a separate checkout once.
 
-[What's new](#whats-added-on-top-of-t3-code) ·
-[Upstream sync](#kept-in-step-with-t3-code) ·
-[Getting started](#getting-started) ·
-[Docs](#documentation)
-
-</div>
-
----
-
-> [!NOTE]
-> **Sigma T3 is actively maintained.** Every change from [`pingdotgg/t3code`](https://github.com/pingdotgg/t3code) is merged in daily with ordinary merge commits, so you get upstream T3 Code's providers, fixes and features together with the additions below. Upstream history is preserved in full.
-
-Sigma T3 runs the coding agents already on your machine (Claude Code, Codex, Cursor, Grok Build, OpenCode, Antigravity and more) from one desktop, web or mobile client. It keeps everything that makes T3 Code good: it's fast, works remotely, uses your own subscriptions and is open. On top of that it adds the tools from the original [Sigma](https://github.com/drenkas/Sigma) project for running **several agents on work that spans several repositories**.
-
-## At a glance
-
-<div align="center">
-
-| 🔀 Upstream commits merged | 🔁 Upstream merges | ✨ Sigma commits | ⏱️ Behind upstream |
-| :------------------------: | :----------------: | :--------------: | :----------------: |
-|         **1,066**          |       **31**       |      **51**      |       **0**        |
-
-<sub>From the fork point (20 Oct 2026) to 29 Oct 2026.</sub>
-
-</div>
-
-```mermaid
----
-config:
-  themeVariables:
-    xyChart:
-      backgroundColor: "transparent"
-      plotColorPalette: "#7C8CFF"
-      titleColor: "#8B949E"
-      xAxisLabelColor: "#8B949E"
-      xAxisTitleColor: "#8B949E"
-      xAxisLineColor: "#8B949E"
-      xAxisTickColor: "#8B949E"
-      yAxisLabelColor: "#8B949E"
-      yAxisTitleColor: "#8B949E"
-      yAxisLineColor: "#8B949E"
-      yAxisTickColor: "#8B949E"
----
-xychart-beta
-    title "Upstream T3 Code commits merged into Sigma T3, per day"
-    x-axis ["Oct 20", "Oct 21", "Oct 22", "Oct 23", "Oct 24", "Oct 25", "Oct 26", "Oct 27", "Oct 28", "Oct 29"]
-    y-axis "Commits" 0 --> 250
-    bar [29, 206, 56, 68, 74, 230, 129, 167, 78, 29]
+```sh
+git worktree add --detach ../sigma-ui-0.1.16 46c0b5499ea18a9f5d010dc7b26c7e1a9b74d823
+cd ../sigma-ui-0.1.16
 ```
 
-## What's added on top of T3 Code
+If you already have that checkout, open its root directory. To build the development version instead, start at the root of `main`. It includes newer T3 changes and may require a newer server or desktop bridge.
 
-|     | Feature                      | What you get                                                                                                                                                                                                                                                                                                  |
-| :-: | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 🧑‍🤝‍🧑  | **Agent teams**              | `/roles` gives each role (architect, researcher, implementer, reviewer, tester) its own model. Each project has its own team, with an optional default for projects that have none. `/role` changes one role.                                                                                                 |
-| 🎼  | **`/orca` orchestration**    | The agent plans the task, hands each part to the right team role, has a separate reviewer check the result, and reports back with evidence. It does small tasks itself and asks before splitting medium ones.                                                                                                 |
-| 🕸️  | **Lineage graph**            | Shows any thread's parents, forks, subagents and handoffs as an interactive graph. Nodes are coloured and named by role and show the model they ran on, including provider-native and remote subagents. Zoom, pan and Fit are built in.                                                                       |
-| 📁  | **Multi-folder projects**    | A project can span up to 20 folders. The first is the agent's working folder; Claude, Cursor and ACP agents get the rest as additional directories, and Codex gets them as writable roots. Add folders by picking or dropping them, start a project from several folders, and share folders between projects. |
-| 🌿  | **Git in every folder**      | Branch, commit, push/publish and pull for each extra folder, right from the chat details panel. When pull fails it says why, and it rebases diverged local commits, rolling back if they conflict.                                                                                                            |
-|  Σ  | **Own identity & privacy**   | Sigma T3 is its own app (`com.drenkas.sigma-t3`) with its own data in `~/.sigma-t3` and its own URL schemes. It installs beside official T3 Code without touching its data. Telemetry is off by default, and nothing is imported from other installs unless you ask.                                          |
-| 📦  | **One-command local builds** | `pnpm run sigma:preview-install` builds the current `origin/main`, signs it and installs it to `/Applications`. The version names the commit it was built from, and a stable signing identity keeps macOS permissions across rebuilds.                                                                        |
-
-Fork tables migrate separately ([`SigmaMigrations.ts`](./apps/server/src/persistence/SigmaMigrations.ts)), so upstream schema changes always merge cleanly.
-
-### How `/orca` splits a task
-
-```mermaid
-flowchart LR
-    U([You]) -->|"/orca task"| C{{Coordinator}}
-    C -->|plan| A[Architect]
-    C -->|research| R[Researcher]
-    A --> I[Implementer]
-    R --> I
-    I --> T[Tester]
-    T --> V[Reviewer]
-    V -->|evidence| C
-    C -->|report| U
-
-    classDef you fill:#7C8CFF,stroke:#0B0C10,color:#0B0C10
-    classDef coord fill:#0B0C10,stroke:#7C8CFF,color:#ffffff
-    class U you
-    class C coord
+```sh
+vp i
+cd apps/web
+vp build
 ```
 
-Every role runs on the model you chose for it, across providers, and each subagent shows up in the lineage graph under its role.
+Open **View → Use Custom Frontend…** in T3 Code, select the **`apps/web/dist`** folder containing `index.html`, and choose **Trust and Use**. Only load a build you trust. It runs with the desktop app’s permissions.
 
-### In the app
+T3 remembers the folder and reloads when a new build lands. Save unsent drafts before rebuilding. To switch back, choose **View → Restore Bundled Frontend**.
 
-<table>
-  <tr>
-    <td align="center" valign="top">
-      <img src="./docs/readme/lineage-graph.png" alt="Lineage graph of an /orca run with architect, researcher, implementer, tester and reviewer subagents" width="288" />
-      <br />
-      <sub><b>Lineage graph</b> of a real <code>/orca</code> run. Five roles ran on four models from two providers (GPT 6 Astra, GPT 6.1 Terra, Sonnet 5.5, Opus 5.5); dashed lines show context handed back to the coordinator.</sub>
-    </td>
-  </tr>
-</table>
+## Start a task across repositories
 
-### Where Sigma's changes live
+Suppose a checkout change needs both the API and the storefront.
 
-```mermaid
----
-config:
-  theme: base
-  themeVariables:
-    pie1: "#7C8CFF"
-    pie2: "#B5BEFF"
-    pie3: "#5F6FE6"
-    pie4: "#D4D9FF"
-    pie5: "#98A4FF"
-    pie6: "#C4CAFF"
-    pie7: "#8B98F5"
-    pieStrokeColor: "#0B0C10"
-    pieStrokeWidth: "2px"
-    pieOpacity: "1"
-    pieOuterStrokeColor: "#0B0C10"
-    pieSectionTextColor: "#0B0C10"
-    pieTitleTextColor: "#8B949E"
-    pieLegendTextColor: "#8B949E"
----
-pie showData
-    title Files changed by Sigma commits, by area
-    "Server" : 271
-    "Web" : 238
-    "Shared packages" : 145
-    "Mobile" : 89
-    "Assets & branding" : 83
-    "Docs & scripts" : 68
-    "Desktop" : 67
-```
+1. Open **Capsules** beside Projects in the sidebar. Choose the environment that hosts both projects, then **New capsule**.
+2. Name the capsule _Checkout rollout_, describe the change in Markdown, and select the two projects. Give each a role, such as _Handle duplicate requests_ and _Preserve checkout state_.
+3. Choose a saved team or leave it empty. **Create capsule** opens the first chat.
+4. To bring an existing idle chat into the capsule, open its menu and choose **Move to project… → Checkout rollout → Move thread**. The conversation moves with the chat. The files stay where they are.
+5. Select the capsule in the sidebar to filter its chats. Use the pencil to update its brief, folders, or team.
 
-## Kept in step with T3 Code
+Each capsule is a separate T3 project. It stores its brief in `capsules/<project-id>/CAPSULE.md` under the environment’s T3 home. T3 controls access to the selected folders. Roles describe responsibilities, and the chat’s [permission mode](./docs/user/permission-modes.md) still applies. Two capsules can use the same local files. Choose [worktrees](./docs/user/multi-repo-projects.md) for independent changes.
 
-Sigma T3 follows upstream instead of drifting away from it. Upstream changes land in `main` daily:
+## Run and inspect a team
 
-```mermaid
-gitGraph
-    commit id: "fork point"
-    branch upstream
-    commit id: "T3 fixes"
-    commit id: "T3 features"
-    checkout main
-    commit id: "agent teams"
-    merge upstream id: "daily merge"
-    checkout upstream
-    commit id: "more T3"
-    checkout main
-    commit id: "lineage graph"
-    commit id: "multi-folder projects"
-    merge upstream id: "next merge"
-```
+- **Orchestration** beside the model picker lets you choose models, effort, and instructions for Workers, Review, UI, and QA. The current model leads. Presets are local to this device.
+- **Sigma context** on a sent message shows the task and team instructions sent to the lead. The first regular message and later changes carry this context. Delegation requires access to T3’s delegation tools.
+- **Thread details → Lineage → Agent graph and log** shows related chats, agent activity, and results. Select a node to inspect it or open its chat.
 
-- **Merge commits only.** No squashing or rebasing, so `git log` shows exactly which upstream commit each sync brought in.
-- **Sigma features are kept in conflicts.** Fork fields inside upstream schemas, the Sigma identity and fork migrations stay as they are; upstream's changes go in around them.
-- **Checked before pushing.** Every sync installs from the lockfile and runs typecheck and the affected tests. A conflict that needs a real decision becomes a PR for review instead of a direct merge.
+See the [Sigma controls guide](./docs/user/custom-frontends.md#sigma-controls-in-this-build) for team defaults, workflows, and single-project tasks.
 
-The full routine is in [docs/operations/sigma-upstream-sync.md](./docs/operations/sigma-upstream-sync.md).
+## Updating
 
-## Getting started
+The desktop app watches built files. Updating T3 Code leaves your Sigma UI checkout and build unchanged.
 
-> [!IMPORTANT]
-> Sigma T3 has no public releases yet: you build it locally. The install commands, App Store apps and package registry entries for official T3 Code install **T3 Code, not Sigma T3**.
+1. Check **About T3 Code** for the installed version. Keep the working build until its replacement is ready.
+2. Start from the previous compatible Sigma UI snapshot on a branch and merge the matching [T3 Code release tag](https://github.com/pingdotgg/t3code/tags). Bring across any newer Sigma UI fixes and check the desktop bridge and server API.
+3. Build in a separate folder and use **View → Use Custom Frontend…** to try it. Create a capsule, open an existing chat, send a message with a team, and check the graph. To roll back, select the previous folder.
 
-Install and sign in to at least one provider first:
+## Repository
 
-| Provider    | Install                                                                  | Sign in                 |
-| ----------- | ------------------------------------------------------------------------ | ----------------------- |
-| Claude Code | [claude.com/product/claude-code](https://claude.com/product/claude-code) | `claude auth login`     |
-| Codex       | [Codex CLI](https://developers.openai.com/codex/cli)                     | `codex login`           |
-| Cursor      | [Cursor CLI](https://cursor.com/cli)                                     | `agent login`           |
-| Grok Build  | [Grok Build CLI](https://x.ai/cli)                                       | `grok login`            |
-| OpenCode    | [opencode.ai](https://opencode.ai)                                       | `opencode auth login`   |
-| Antigravity | Settings → **Install Antigravity**                                       | **Sign in with Google** |
+Sigma UI is the primary product on `main`. The [web client](./apps/web) contains the [Sigma controls](./apps/web/src/components/sigma). This repository also retains the standalone Sigma T3 app and its [packaging](./docs/operations/sigma-fork.md) and [upstream sync](./docs/operations/sigma-upstream-sync.md) procedures. Those are separate from installing a custom frontend.
 
-### Install the macOS app (Apple silicon)
+See [custom frontend setup and recovery](./docs/user/custom-frontends.md) and the [development guide](./docs/operations/00_development.md).
 
-You need the Node version from `engines` in [`package.json`](./package.json) and pnpm 12.
+## Credits and license
 
-```bash
-git clone https://github.com/drenkas/sigma-t3.git
-cd sigma-t3
-pnpm run sigma:preview-install
-```
+Sigma UI is an independent project based on [T3 Code](https://github.com/pingdotgg/t3code) and ideas from [Sigma](https://github.com/drenkas/Sigma). It is unaffiliated with T3 Tools, Inc. Please report Sigma-specific issues in this repository.
 
-The script builds `origin/main` in a separate `../sigma-t3-build` worktree, checks the signature and replaces `/Applications/Sigma T3.app`; the previous copy goes to the Trash. Run it again whenever you want the latest build. **Settings → About** shows which commit you're running. For signing and packaging details, see [fork identity and local packaging](./docs/operations/sigma-fork.md).
-
-### Run from source
-
-Sigma T3 uses [Vite+](https://viteplus.dev/guide/), so install `vp` first (`curl -fsSL https://vite.plus | bash`, or `irm https://vite.plus/ps1 | iex` on Windows).
-
-```bash
-vp i          # install dependencies
-vp run dev    # start the server and web app
-```
-
-In a worktree, dev state stays in that worktree's `.t3` folder and doesn't touch your installed app's data.
-
-### Mobile and remote access
-
-The official T3 Code mobile app ([iOS](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824), [Android](https://play.google.com/store/apps/details?id=com.t3tools.t3code)) connects to a Sigma T3 server like it does to any T3 server, over your local network or Tailscale. Open **Settings → Connections** to pair. See [remote access](./docs/user/remote-access.md).
-
-## Documentation
-
-- **Sigma T3:** [fork identity and local packaging](./docs/operations/sigma-fork.md) · [upstream sync](./docs/operations/sigma-upstream-sync.md) · [agent team, `/roles` and `/orca`](./docs/user/composer.md#agent-team) · [projects with several folders](./docs/user/project-settings.md#projects-with-several-folders)
-- **From T3 Code:** [FAQ](./docs/user/faq.md) · [voice input](./docs/user/voice-input.md) · [install and first run](./docs/user/install.md) · [permission modes](./docs/user/permission-modes.md) · [keyboard shortcuts](./docs/user/keybindings.md) · [project settings](./docs/user/project-settings.md) · [appearance](./docs/user/appearance.md) · [outside agents over MCP](./docs/user/outside-agents.md) · [source control](./docs/user/source-control.md) · [background service](./docs/user/background-service.md)
-- Multiple accounts: [Codex](./docs/user/providers-codex.md) · [Claude](./docs/user/providers-claude.md)
-- **Building from source:** [architecture overview](./docs/internals/01_architecture.md)
-
-## Credits
-
-Sigma T3 stands on [T3 Code](https://github.com/pingdotgg/t3code) by [T3 Tools](https://t3.codes) and its contributors, and every bit of their work reaches this fork through the daily sync. Please don't report problems with Sigma's own features to the T3 Code maintainers.
-
-The source code is released under the [MIT License](./LICENSE). Sigma T3 is an unofficial fork, not affiliated with or endorsed by T3 Tools, Inc. Upstream trademarks and branding are excluded from the MIT license; see [TRADEMARK.md](./TRADEMARK.md).
+The source is available under the [MIT License](./LICENSE). The license excludes upstream trademarks and branding. See [TRADEMARK.md](./TRADEMARK.md).
